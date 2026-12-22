@@ -1,5 +1,7 @@
 'use client'
 
+import { daysUntil } from '@/lib/due-date';
+
 export function DateCell({
     value,
     onChange,
@@ -25,12 +27,7 @@ export function DateCell({
 }
 
 function formatRelativeDays(value: Date): string {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const target = new Date(value);
-    target.setHours(0, 0, 0, 0);
-
-    const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    const diffDays = daysUntil(value);
 
     if (diffDays === 0) return 'Due today';
     if (diffDays > 0) return `in ${diffDays} day${diffDays === 1 ? '' : 's'}`;
