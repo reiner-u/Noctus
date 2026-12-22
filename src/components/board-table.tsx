@@ -146,7 +146,13 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
         }
     }, []);
 
-    const columns = useMemo(() => properties.map((prop) => ({
+    const columns = useMemo(() => {
+        // propertyOptions already comes back ordered by sort_order, so a
+        // position in this array is a position in the column's list.
+        const ranks = new Map(propertyOptions.map((opt, index) => [opt.id, index]));
+        const optionRank = (id: string | null) => ranks.get(id ?? '') ?? ranks.size;
+
+        return properties.map((prop) => ({
             id: prop.id,
             // Lets the filter row (further down) read a column's property
             // type via header.column.columnDef.meta?.type, without having
@@ -201,6 +207,15 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                             return true;
                         }
                         : 'includesString') as any,
+            // The accessor hands back an option id for select columns,
+            // which is what the filter wants, but sorting by it means
+            // sorting by random uuids. This compares each option's place
+            // in the column's own list instead, so Progress goes Not
+            // Started, In Progress, Completed. Empty cells go after all
+            // of them. Everything else keeps TanStack's default.
+            sortingFn: (prop.type === 'select'
+                ? (rowA: any, rowB: any, columnId: string) => optionRank(rowA.getValue(columnId)) - optionRank(rowB.getValue(columnId))
+                : 'auto') as any,
             // header now receives TanStack's real context (headerContext)
             // instead of ignoring it, used to look up which property
             // this column belongs to (headerContext.column.id).
@@ -209,7 +224,8 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             // its own comment for why that matters.
             header: renderPropertyHeader,
             cell: renderCell,
-        })), [properties, propertyOptions, renderPropertyHeader, renderCell]);
+        }));
+    }, [properties, propertyOptions, cellValues, renderPropertyHeader, renderCell]);
 
     const data = useMemo(() => {
         const entryMap = new Map<string, any>();

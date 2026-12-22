@@ -113,7 +113,6 @@ The `alert()`-triggers-blur bug (above) was a good reminder that browser-native 
 
 ## Known limitations / What's next
 
-- The `select` property type's filter still matches against the raw option id, not its label, so typing an option's name into the filter box won't find anything yet. Sorting works correctly, filtering by label is the gap.
 - No filter row for the `grade` type yet, sorting by grade works, filtering doesn't have a control built for it.
 - No per-course weighted grade rollup, only the per-row contribution described above. A running total grouped by `Course` is a real, separate feature, not an extension of what's there now.
 - No colour-coding for date urgency yet (overdue vs. due soon vs. comfortably ahead), deliberately deferred as its own visual pass.
