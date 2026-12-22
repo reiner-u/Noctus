@@ -30,7 +30,13 @@ Sort lives in the toolbar now rather than as a per-column icon, one dropdown pic
 
 Six now: `text`, `number`, `date`, `boolean`, `select`, `grade`. `select` needs its own `property_options` table and a dedicated options-management UI (add/remove) inside the property's rename/retype panel, not just a rendering change. Its options are colored too, each new one automatically gets the next color from the theme's own six accent colors, no manual picker needed, and the actual dropdown had to move off the native HTML `<select>` element and onto shadcn's `Select` component, since a plain `<select>` can't reliably show colored backgrounds across browsers. Changing a property's type clears every typed column on `cell_values` for that property, not just the old type's column, so switching text → number → text later doesn't resurface stale data that was never actually gone.
 
-`grade` stores two numbers per cell, a percentage and an optional weight, and shows the weighted contribution (grade × weight ÷ 100) inline once both are filled in. Weight is genuinely optional: leaving it blank just shows the raw grade with no computed line, it never blocks entering a grade on its own. This is deliberately the small, per-row version of "weighted grades." The actual Notion template this app is modeled after also tracks a running weighted average per course, which is a cross-row sum grouped by the `Course` column, a real rollup feature, not something `grade` tries to do. `date` has the same restraint built in: instead of a general computed-property engine, `date` cells just compute and display "in N days" / "Overdue by N days" / "Due today" client-side from the stored date, which covers the actual use case without building a formula system.
+`grade` stores two numbers per cell, a percentage and an optional weight, and shows the weighted contribution (grade × weight ÷ 100) inline once both are filled in. Weight is genuinely optional: leaving it blank just shows the raw grade with no computed line, it never blocks entering a grade on its own. This is deliberately the small, per-row version of "weighted grades." The running average per course is a separate rollup (below), not something the cell tries to do. `date` has the same restraint built in: instead of a general computed-property engine, `date` cells just compute and display "in N days" / "Overdue by N days" / "Due today" client-side from the stored date, which covers the actual use case without building a formula system.
+
+### Grade totals per course
+
+Any board with a `grade` column and a `select` column gets a summary under the table with one line per course: the weighted average so far, the points earned towards the final grade, and how much of the course has been graded. The average divides by the weight graded so far rather than by 100, so a 90 on a 20% midterm reads as 90%, not 18%. Courses with no weights at all fall back to a plain average, and if only some items have a weight, the ones without are left out and counted on screen instead of quietly skewing the number.
+
+Since boards are dynamic there's no guaranteed `Course` column, so it looks for a select column named something like course, class or subject, falls back to the first select column, and has a "Group by" dropdown to pick another one. It's all worked out client-side from data the board already loads, nothing extra is stored, and it always uses every row, so filtering the table doesn't change anyone's grade.
 
 ### The entry panel
 
@@ -65,6 +71,7 @@ src/
     board-header.tsx          : editable title + description, click-in-place, autosave on blur
     board-toolbar.tsx         : filter toggle, sort dropdown, add property, add entry, delete board
     board-table.tsx           : TanStack Table wiring, columns, sorting, filtering, the table itself
+    course-grades.tsx         : grade totals per course, shown under the table
     property-header.tsx       : per-column rename/retype, delete, select-option management
     entry-panel.tsx           : slide-over showing one entry's properties vertically
     sidebar.tsx                : board list grouped by folder, collapse toggle, the "+" creation menu, sign-out
@@ -76,6 +83,7 @@ src/
   lib/
     actions/boards.ts         : every Server Action, CRUD for boards, folders, properties, options, entries, cell values
     queries/boards.ts         : read queries, getBoards, getFolders, getBoard (joins everything a board view needs)
+    course-grades.ts          : the math behind the grade totals
     option-colors.ts          : the theme's six accent colors, used for select options
     supabase/                 : client.ts, server.ts, proxy.ts (browser/server/middleware Supabase clients)
     types.ts                  : Board, Folder, Property, PropertyOption, BoardEntry, CellValue, BoardView
@@ -114,7 +122,6 @@ The `alert()`-triggers-blur bug (above) was a good reminder that browser-native 
 ## Known limitations / What's next
 
 - No filter row for the `grade` type yet, sorting by grade works, filtering doesn't have a control built for it.
-- No per-course weighted grade rollup, only the per-row contribution described above. A running total grouped by `Course` is a real, separate feature, not an extension of what's there now.
 - No colour-coding for date urgency yet (overdue vs. due soon vs. comfortably ahead), deliberately deferred as its own visual pass.
 - No undo, copy/paste, cut/paste, or move, for cells, rows, or whole boards. Deletes cascade at the database level, so a real undo would need to capture cascaded child data (a property's options and every cell value under it) before it's gone, not just after, this is a meaningfully bigger feature than it first looks like.
 - "Board" vs. "page" terminology is still an open, undecided naming question, worth settling deliberately rather than assuming which one it should be.
