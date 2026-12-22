@@ -10,6 +10,7 @@ import {
     type ColumnDef,
     type SortingState,
     type ColumnFiltersState,
+    type Row,
 }from '@tanstack/react-table';
 import type { Property, PropertyOption, BoardEntry, CellValue } from '@/lib/types';
 import { TextCell } from '@/components/cell-inputs/text-cell';
@@ -33,6 +34,17 @@ interface BoardTableProps {
     propertyOptions: PropertyOption[];
     entries: BoardEntry[];
     cellValues: CellValue[];
+}
+
+// TanStack's built-in inNumberRange treats an empty cell as a 0, so
+// filtering for grades under 60 would also list everything that hasn't
+// been graded yet. Here an empty cell never matches a range.
+function inRange(row: Row<BoardEntry>, columnId: string, filterValue: [number | undefined, number | undefined]) {
+    const [min, max] = filterValue;
+    if (min === undefined && max === undefined) return true;
+    const value = row.getValue<number | null>(columnId);
+    if (value === null) return false;
+    return (min === undefined || value >= min) && (max === undefined || value <= max);
 }
 
 export function BoardTable({ boardId, boardTitle, properties, propertyOptions, entries, cellValues }: BoardTableProps) {
@@ -187,13 +199,15 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             // dropdowns, not free text, so an exact comparison against
             // the selected value (true/false, or an option id) is what's
             // actually wanted, not a substring search.
-            // 'number' expects a [min, max] tuple as its filter value.
+            // 'number' and 'grade' expect a [min, max] tuple as their filter
+            // value, see inRange. A grade filters on the grade itself, not
+            // its weight, same as sorting does.
             // 'date' needs a custom function since TanStack has no
             // built-in date-range filter, values here are ISO strings
             // (that's what Supabase returns for a timestamptz column),
             // so they're converted to timestamps before comparing.
-            filterFn: (prop.type === 'number'
-                ? 'inNumberRange'
+            filterFn: (prop.type === 'number' || prop.type === 'grade'
+                ? inRange
                 : prop.type === 'boolean' || prop.type === 'select'
                     ? 'equals'
                     : prop.type === 'date'
@@ -289,7 +303,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                                     className="w-full rounded border border-input bg-background px-1 py-0.5 text-xs"
                                 />
                             )}
-                            {type === 'number' && (
+                            {(type === 'number' || type === 'grade') && (
                                 <div className="flex gap-1">
                                     <input
                                         type="number"

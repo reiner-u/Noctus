@@ -121,7 +121,6 @@ The `alert()`-triggers-blur bug (above) was a good reminder that browser-native 
 
 ## Known limitations / What's next
 
-- No filter row for the `grade` type yet, sorting by grade works, filtering doesn't have a control built for it.
 - No colour-coding for date urgency yet (overdue vs. due soon vs. comfortably ahead), deliberately deferred as its own visual pass.
 - No undo, copy/paste, cut/paste, or move, for cells, rows, or whole boards. Deletes cascade at the database level, so a real undo would need to capture cascaded child data (a property's options and every cell value under it) before it's gone, not just after, this is a meaningfully bigger feature than it first looks like.
 - "Board" vs. "page" terminology is still an open, undecided naming question, worth settling deliberately rather than assuming which one it should be.
