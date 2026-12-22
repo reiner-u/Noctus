@@ -8,3 +8,14 @@ export function daysUntil(dueDate: Date, now: Date = new Date()): number {
     const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
     return Math.round((due - today) / (1000 * 60 * 60 * 24));
 }
+
+export type Urgency = 'overdue' | 'soon' | 'later';
+
+// Three days is enough notice to still do something about it, without
+// half the board being gold all the time.
+const SOON_DAYS = 3;
+
+export function getUrgency(days: number): Urgency {
+    if (days < 0) return 'overdue';
+    return days <= SOON_DAYS ? 'soon' : 'later';
+}

@@ -1,6 +1,12 @@
 'use client'
 
-import { daysUntil } from '@/lib/due-date';
+import { daysUntil, getUrgency, type Urgency } from '@/lib/due-date';
+
+const URGENCY_CLASSES: Record<Urgency, string> = {
+    overdue: 'text-accent-red',
+    soon: 'text-accent-gold',
+    later: 'text-accent-green',
+};
 
 export function DateCell({
     value,
@@ -18,17 +24,19 @@ export function DateCell({
         }
     }
 
+    const days = value ? daysUntil(value) : null;
+
     return (
         <div className="flex items-center gap-2">
             <input type="date" defaultValue={value?.toISOString().split('T')[0] ?? ''} onBlur={onBlur} />
-            {value && <span className="text-xs text-muted-foreground">{formatRelativeDays(value)}</span>}
+            {days !== null && (
+                <span className={`text-xs ${URGENCY_CLASSES[getUrgency(days)]}`}>{formatRelativeDays(days)}</span>
+            )}
         </div>
     );
 }
 
-function formatRelativeDays(value: Date): string {
-    const diffDays = daysUntil(value);
-
+function formatRelativeDays(diffDays: number): string {
     if (diffDays === 0) return 'Due today';
     if (diffDays > 0) return `in ${diffDays} day${diffDays === 1 ? '' : 's'}`;
     return `Overdue by ${Math.abs(diffDays)} day${Math.abs(diffDays) === 1 ? '' : 's'}`;
