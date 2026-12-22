@@ -24,6 +24,7 @@ import { Trash2 } from 'lucide-react';
 import { PropertyHeader } from '@/components/property-header';
 import { EntryPanel } from '@/components/entry-panel';
 import { BoardToolbar } from '@/components/board-toolbar';
+import { CourseGrades } from '@/components/course-grades';
 
 interface BoardTableProps {
     boardId: string;
@@ -396,6 +397,14 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             </tbody>
         </table>
         </div>
+        {/* Gets every entry, not the table's filtered rows, hiding rows
+            with a filter shouldn't change someone's grade. */}
+        <CourseGrades
+            properties={properties}
+            propertyOptions={propertyOptions}
+            entries={entries}
+            cellValues={cellValues}
+        />
         <EntryPanel
             entryId={openEntryId}
             boardId={boardId}
