@@ -19,6 +19,7 @@ import { DateCell } from '@/components/cell-inputs/date-cell';
 import { BooleanCell } from '@/components/cell-inputs/boolean-cell';
 import { SelectCell } from '@/components/cell-inputs/select-cell';
 import { GradeCell } from '@/components/cell-inputs/grade-cell';
+import { isEntryDone } from '@/lib/entry-status';
 import { addEntry, addProperty, updateCellValue, deleteEntry } from '@/lib/actions/boards';
 import { Button } from '@/components/ui/button';
 import { Trash2 } from 'lucide-react';
@@ -121,6 +122,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                 return (
                     <DateCell
                         value={cellValue.value_date ? new Date(cellValue.value_date) : null}
+                        isDone={isEntryDone(info.row.original.id, properties, propertyOptions, cellValues)}
                         onChange={(newValue) => {
                             updateCellValue(boardId, info.row.original.id, prop.id, 'date', newValue);
                         }}

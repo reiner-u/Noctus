@@ -8,6 +8,7 @@ import { DateCell } from '@/components/cell-inputs/date-cell';
 import { BooleanCell } from '@/components/cell-inputs/boolean-cell';
 import { SelectCell } from '@/components/cell-inputs/select-cell';
 import { GradeCell } from '@/components/cell-inputs/grade-cell';
+import { isEntryDone } from '@/lib/entry-status';
 import {
     Sheet,
     SheetContent,
@@ -63,6 +64,7 @@ export function EntryPanel({ entryId, boardId, properties, propertyOptions, cell
                                         return (
                                             <DateCell
                                                 value={cellValue?.value_date ? new Date(cellValue.value_date) : null}
+                                                isDone={!!entryId && isEntryDone(entryId, properties, propertyOptions, cellValues)}
                                                 onChange={(newValue) => {
                                                     if (!entryId) return;
                                                     updateCellValue(boardId, entryId, prop.id, 'date', newValue);

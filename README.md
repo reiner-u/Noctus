@@ -30,7 +30,7 @@ Sort lives in the toolbar now rather than as a per-column icon, one dropdown pic
 
 Six now: `text`, `number`, `date`, `boolean`, `select`, `grade`. `select` needs its own `property_options` table and a dedicated options-management UI (add/remove) inside the property's rename/retype panel, not just a rendering change. Its options are colored too, each new one automatically gets the next color from the theme's own six accent colors, no manual picker needed, and the actual dropdown had to move off the native HTML `<select>` element and onto shadcn's `Select` component, since a plain `<select>` can't reliably show colored backgrounds across browsers. Changing a property's type clears every typed column on `cell_values` for that property, not just the old type's column, so switching text → number → text later doesn't resurface stale data that was never actually gone.
 
-`grade` stores two numbers per cell, a percentage and an optional weight, and shows the weighted contribution (grade × weight ÷ 100) inline once both are filled in. Weight is genuinely optional: leaving it blank just shows the raw grade with no computed line, it never blocks entering a grade on its own. This is deliberately the small, per-row version of "weighted grades." The running average per course is a separate rollup (below), not something the cell tries to do. `date` has the same restraint built in: instead of a general computed-property engine, `date` cells just compute and display "in N days" / "Overdue by N days" / "Due today" client-side from the stored date, coloured by urgency (red when overdue, gold when due within three days, green after that), which covers the actual use case without building a formula system.
+`grade` stores two numbers per cell, a percentage and an optional weight, and shows the weighted contribution (grade × weight ÷ 100) inline once both are filled in. Weight is genuinely optional: leaving it blank just shows the raw grade with no computed line, it never blocks entering a grade on its own. This is deliberately the small, per-row version of "weighted grades." The running average per course is a separate rollup (below), not something the cell tries to do. `date` has the same restraint built in: instead of a general computed-property engine, `date` cells just compute and display "in N days" / "Overdue by N days" / "Due today" client-side from the stored date, coloured by urgency (red when overdue, gold when due within three days, green after that, or a plain "Done" once the row is finished), which covers the actual use case without building a formula system.
 
 ### Grade totals per course
 
@@ -84,6 +84,8 @@ src/
     actions/boards.ts         : every Server Action, CRUD for boards, folders, properties, options, entries, cell values
     queries/boards.ts         : read queries, getBoards, getFolders, getBoard (joins everything a board view needs)
     course-grades.ts          : the math behind the grade totals
+    due-date.ts               : days until a due date, and how urgent that is
+    entry-status.ts           : works out whether a row is finished
     option-colors.ts          : the theme's six accent colors, used for select options
     supabase/                 : client.ts, server.ts, proxy.ts (browser/server/middleware Supabase clients)
     types.ts                  : Board, Folder, Property, PropertyOption, BoardEntry, CellValue, BoardView
