@@ -22,7 +22,7 @@ export function SidebarFooter({ user }: { user: any }) {
                 <header className="text-sm font-semibold">Signed in as</header>
                 <ThemeToggle />
             </div>
-            <div className="text-sm mb-4">{user?.email || 'Unknown user'}</div>
+            <div className="text-sm mb-4">{user?.email || (user?.is_anonymous ? 'Guest' : 'Unknown user')}</div>
             <button
                 onClick={handleSignOut}
                 className="px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600"
