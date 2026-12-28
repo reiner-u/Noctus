@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useState, useEffect, useRef } from 'react';
+import type { Board } from '@/lib/types';
 
 interface OpenTab {
     boardId: string;
@@ -22,8 +23,19 @@ interface TabsContextValue {
 // in between.
 const TabsContext = createContext<TabsContextValue | null>(null);
 
-export function TabsProvider({ children }: { children: React.ReactNode }) {
-    const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
+export function TabsProvider({
+    userId,
+    boards,
+    children,
+}: {
+    userId: string | undefined;
+    boards: Board[];
+    children: React.ReactNode;
+}) {
+    // Saved per user, so a guest doesn't get the tabs an account left open
+    // in the same browser, or the other way around.
+    const storageKey = `openTabs:${userId}`;
+    const [storedTabs, setOpenTabs] = useState<OpenTab[]>([]);
     // Guards the write-effect below from firing on the very first
     // render, before the read-effect has had a chance to run. Without
     // this, the write-effect would fire immediately with the stale
@@ -35,11 +47,14 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
     // on the client, so this avoids the server/client mismatch that
     // reading localStorage during the initial render would cause.
     useEffect(() => {
-        const storedTabs = localStorage.getItem('openTabs');
-        if (storedTabs) {
-            setOpenTabs(JSON.parse(storedTabs));
+        // Tabs used to be saved under one key for everyone. There's no way
+        // to tell whose those were, so they get cleared.
+        localStorage.removeItem('openTabs');
+        const saved = localStorage.getItem(storageKey);
+        if (saved) {
+            setOpenTabs(JSON.parse(saved));
         }
-    }, []);
+    }, [storageKey]);
 
     // Write back whenever the tab list actually changes, including the
     // change caused by the read-effect above (harmless, just re-writes
@@ -49,8 +64,12 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
             isFirstRender.current = false;
             return;
         }
-        localStorage.setItem('openTabs', JSON.stringify(openTabs));
-    }, [openTabs]);
+        localStorage.setItem(storageKey, JSON.stringify(storedTabs));
+    }, [storageKey, storedTabs]);
+
+    // Hides tabs for boards that are gone, like one deleted from the
+    // sidebar while its tab was still open.
+    const openTabs = storedTabs.filter((tab) => boards.some((board) => board.id === tab.boardId));
 
     function openTab(boardId: string, title: string) {
         setOpenTabs((prev) => {

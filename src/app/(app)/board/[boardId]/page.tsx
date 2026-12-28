@@ -10,7 +10,7 @@ export default async function BoardPage({
     const { boardId } = await params;
     const boardData = await getBoard(boardId);
     if (!boardData) {
-        return <div>Board not found</div>;
+        return <div className="p-4">Board not found. It may have been deleted, or it belongs to another account.</div>;
     }
     return (
         <div className="p-6">

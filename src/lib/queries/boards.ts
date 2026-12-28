@@ -43,11 +43,16 @@ export async function getBoard(boardId: string) {
         .from('boards')
         .select('*')
         .eq('id', boardId)
-        .single();
+        .maybeSingle();
 
     if (boardError) {
         console.error('Error fetching board:', boardError.message);
         throw new Error('Failed to fetch board');
+    }
+    // Either it was deleted or it's someone else's. RLS hides other people's
+    // boards, so both look the same from here.
+    if (!board) {
+        return null;
     }
     const { data: properties, error: propertiesError } = await supabase
         .from('properties')

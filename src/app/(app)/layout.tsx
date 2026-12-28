@@ -17,7 +17,7 @@ export default async function AppLayout({
     const folders = await getFolders();
 
     return (
-        <TabsProvider>
+        <TabsProvider key={claims?.sub} userId={claims?.sub} boards={boards}>
         <div className="flex h-screen">
         <Sidebar user={claims} boards={boards} folders={folders} />
         <main className="flex-1 overflow-y-auto">
