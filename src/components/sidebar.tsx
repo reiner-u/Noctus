@@ -155,7 +155,7 @@ export function Sidebar({
                             </DropdownMenu>
                         </div>
                     </div>
-                    <SidebarFooter user={user} />
+                    <SidebarFooter user={user} boardCount={boards.length} />
                 </>
             )}
         </aside>
