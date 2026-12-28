@@ -427,9 +427,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             properties={properties}
             propertyOptions={propertyOptions}
             cellValues={cellValues}
-            onOpenChange={(open) => {
-                if (!open) setOpenEntryId(null);
-            }}
+            onClose={() => setOpenEntryId(null)}
         />
         </>
     );}

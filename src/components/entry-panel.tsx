@@ -1,7 +1,8 @@
 'use client'
 
+import { useRef, useState } from 'react';
 import type { Property, PropertyOption, CellValue, PropertyType } from '@/lib/types';
-import { updateCellValue } from '@/lib/actions/boards';
+import { deleteEntry, updateCellValue } from '@/lib/actions/boards';
 import { TextCell } from '@/components/cell-inputs/text-cell';
 import { NumberCell } from '@/components/cell-inputs/number-cell';
 import { DateCell } from '@/components/cell-inputs/date-cell';
@@ -9,12 +10,17 @@ import { BooleanCell } from '@/components/cell-inputs/boolean-cell';
 import { SelectCell } from '@/components/cell-inputs/select-cell';
 import { GradeCell } from '@/components/cell-inputs/grade-cell';
 import { isEntryDone } from '@/lib/entry-status';
+import { Button } from '@/components/ui/button';
 import {
     Sheet,
     SheetContent,
+    SheetFooter,
     SheetHeader,
     SheetTitle,
 } from '@/components/ui/sheet';
+
+// The type and value arguments updateCellValue takes.
+type SaveArgs = Parameters<typeof updateCellValue>;
 
 interface EntryPanelProps {
     entryId: string | null;
@@ -22,93 +28,152 @@ interface EntryPanelProps {
     properties: Property[];
     propertyOptions: PropertyOption[];
     cellValues: CellValue[];
-    onOpenChange: (open: boolean) => void;
+    onClose: () => void;
 }
 
-export function EntryPanel({ entryId, boardId, properties, propertyOptions, cellValues, onOpenChange }: EntryPanelProps) {
+export function EntryPanel({ entryId, boardId, properties, propertyOptions, cellValues, onClose }: EntryPanelProps) {
+    const contentRef = useRef<HTMLDivElement>(null);
+    // The latest save for each property. Only the latest matters, so fixing
+    // a value that failed to save also clears that failure.
+    const saves = useRef(new Map<string, Promise<void>>());
+    const [busy, setBusy] = useState<'saving' | 'cancelling' | null>(null);
+    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+    function save(propertyId: string, type: SaveArgs[3], value: SaveArgs[4]) {
+        if (!entryId) return;
+        const request = updateCellValue(boardId, entryId, propertyId, type, value);
+        // Failures are reported when the panel closes. This only stops the
+        // browser from logging them as unhandled before that.
+        request.catch(() => {});
+        saves.current.set(propertyId, request);
+    }
+
+    function close() {
+        saves.current.clear();
+        setErrorMessage(null);
+        onClose();
+    }
+
+    // Used by the Save button, and by clicking away, the X and Escape.
+    async function saveAndClose() {
+        if (busy) return;
+        // Inputs save when they lose focus, which closing with Escape
+        // wouldn't trigger by itself.
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && contentRef.current?.contains(focused)) {
+            focused.blur();
+        }
+
+        setBusy('saving');
+        const results = await Promise.allSettled(saves.current.values());
+        setBusy(null);
+        if (results.some((result) => result.status === 'rejected')) {
+            // Forgotten once shown, so it can't block closing a second time.
+            saves.current.clear();
+            setErrorMessage("Some of this entry didn't save. Change the value and try again, or close the panel to leave it as it is.");
+            return;
+        }
+        close();
+    }
+
+    // The row is created as soon as the panel opens, so cancelling means
+    // deleting it again.
+    async function cancel() {
+        if (busy || !entryId) return;
+        setBusy('cancelling');
+        // Clicking Cancel still triggers a save on the input that was
+        // focused. Let it finish first, so it can't arrive after the delete.
+        await Promise.allSettled(saves.current.values());
+        try {
+            await deleteEntry(entryId, boardId);
+        } catch {
+            setErrorMessage("Couldn't remove this entry. Please try again.");
+            return;
+        } finally {
+            setBusy(null);
+        }
+        close();
+    }
+
     return (
-        <Sheet open={!!entryId} onOpenChange={onOpenChange}>
-            <SheetContent side="right">
+        <Sheet open={!!entryId} onOpenChange={(open) => { if (!open) saveAndClose(); }}>
+            <SheetContent side="right" ref={contentRef}>
                 <SheetHeader>
-                    <SheetTitle>Edit entry</SheetTitle>
+                    <SheetTitle>Add A New Entry</SheetTitle>
                 </SheetHeader>
 
-                {properties.map((prop) => {
-                    const cellValue = cellValues.find((cv) => cv.entry_id === entryId && cv.property_id === prop.id);
-                    return (
-                        <div key={prop.id} className="flex flex-col space-y-2 px-4">
-                            <label>{prop.name}</label>
-                            {(() => {
-                                switch (prop.type) {
-                                    case 'text':
-                                        return (
-                                            <TextCell
-                                                value={cellValue?.value_text ?? null}
-                                                onChange={(newValue) => {
-                                                    if (!entryId) return;
-                                                    updateCellValue(boardId, entryId, prop.id, 'text', newValue);
-                                                }}
-                                            />
-                                        );
-                                    case 'number':
-                                        return (
-                                            <NumberCell
-                                                value={cellValue?.value_number ?? null}
-                                                onChange={(newValue) => {
-                                                    if (!entryId) return;
-                                                    updateCellValue(boardId, entryId, prop.id, 'number', newValue);
-                                                }}
-                                            />
-                                        );
-                                    case 'date':
-                                        return (
-                                            <DateCell
-                                                value={cellValue?.value_date ? new Date(cellValue.value_date) : null}
-                                                isDone={!!entryId && isEntryDone(entryId, properties, propertyOptions, cellValues)}
-                                                onChange={(newValue) => {
-                                                    if (!entryId) return;
-                                                    updateCellValue(boardId, entryId, prop.id, 'date', newValue);
-                                                }}
-                                            />
-                                        );
-                                    case 'boolean':
-                                        return (
-                                            <BooleanCell
-                                                value={cellValue?.value_boolean ?? null}
-                                                onChange={(newValue) => {
-                                                    if (!entryId) return;
-                                                    updateCellValue(boardId, entryId, prop.id, 'boolean', newValue);
-                                                }}
-                                            />
-                                        );
-                                    case 'select':
-                                        return (
-                                            <SelectCell
-                                                value={cellValue?.value_option_id ?? null}
-                                                options={propertyOptions.filter((opt) => opt.property_id === prop.id)}
-                                                onChange={(newValue) => {
-                                                    if (!entryId) return;
-                                                    updateCellValue(boardId, entryId, prop.id, 'select', newValue);
-                                                }}
-                                            />
-                                        );
-                                    case 'grade':
-                                        return (
-                                            <GradeCell
-                                                value={{ grade: cellValue?.value_grade ?? null, weight: cellValue?.value_weight ?? null }}
-                                                onChange={(newValue) => {
-                                                    if (!entryId) return;
-                                                    updateCellValue(boardId, entryId, prop.id, 'grade', newValue);
-                                                }}
-                                            />
-                                        );
-                                    default:
-                                        return null;
-                                }
-                            })()}
-                        </div>
-                    );
-                })}
+                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-1">
+                    {properties.map((prop) => {
+                        const cellValue = cellValues.find((cv) => cv.entry_id === entryId && cv.property_id === prop.id);
+                        return (
+                            <div key={prop.id} className="flex flex-col space-y-2 px-4">
+                                <label>{prop.name}</label>
+                                {(() => {
+                                    switch (prop.type) {
+                                        case 'text':
+                                            return (
+                                                <TextCell
+                                                    value={cellValue?.value_text ?? null}
+                                                    onChange={(newValue) => save(prop.id, 'text', newValue)}
+                                                />
+                                            );
+                                        case 'number':
+                                            return (
+                                                <NumberCell
+                                                    value={cellValue?.value_number ?? null}
+                                                    onChange={(newValue) => save(prop.id, 'number', newValue)}
+                                                />
+                                            );
+                                        case 'date':
+                                            return (
+                                                <DateCell
+                                                    value={cellValue?.value_date ? new Date(cellValue.value_date) : null}
+                                                    isDone={!!entryId && isEntryDone(entryId, properties, propertyOptions, cellValues)}
+                                                    onChange={(newValue) => save(prop.id, 'date', newValue)}
+                                                />
+                                            );
+                                        case 'boolean':
+                                            return (
+                                                <BooleanCell
+                                                    value={cellValue?.value_boolean ?? null}
+                                                    onChange={(newValue) => save(prop.id, 'boolean', newValue)}
+                                                />
+                                            );
+                                        case 'select':
+                                            return (
+                                                <SelectCell
+                                                    value={cellValue?.value_option_id ?? null}
+                                                    options={propertyOptions.filter((opt) => opt.property_id === prop.id)}
+                                                    onChange={(newValue) => save(prop.id, 'select', newValue)}
+                                                />
+                                            );
+                                        case 'grade':
+                                            return (
+                                                <GradeCell
+                                                    value={{ grade: cellValue?.value_grade ?? null, weight: cellValue?.value_weight ?? null }}
+                                                    onChange={(newValue) => save(prop.id, 'grade', newValue)}
+                                                />
+                                            );
+                                        default:
+                                            return null;
+                                    }
+                                })()}
+                            </div>
+                        );
+                    })}
+                </div>
+
+                <SheetFooter>
+                    <p role="alert" className="text-sm text-destructive empty:hidden">{errorMessage}</p>
+                    <div className="flex justify-end gap-2">
+                        <Button variant="outline" onClick={cancel} disabled={busy !== null}>
+                            {busy === 'cancelling' ? 'Cancelling...' : 'Cancel'}
+                        </Button>
+                        <Button onClick={saveAndClose} disabled={busy !== null}>
+                            {busy === 'saving' ? 'Saving...' : 'Save'}
+                        </Button>
+                    </div>
+                </SheetFooter>
             </SheetContent>
         </Sheet>
     );
