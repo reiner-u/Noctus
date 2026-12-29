@@ -2,7 +2,13 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
 // Open to everyone, signed in or not.
-const PUBLIC_PATHS = ['/about', '/privacy', '/terms']
+const PUBLIC_PATHS = [
+  '/about',
+  '/privacy',
+  '/terms',
+  // Proves to Google that the site is ours. It has to stay up to keep counting.
+  '/googlead2b98cbeee7f15c.html',
+]
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
