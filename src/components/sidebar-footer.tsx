@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import {createClient} from '@/lib/supabase/client';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { dropGuestTransfer } from '@/lib/actions/guest-transfer';
+import { dropGuestTransfer } from '@/lib/google-auth';
 import { CreateAccountButton } from '@/components/create-account-button';
 import { Button } from '@/components/ui/button';
 import {

@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { signInWithGoogle } from '@/lib/google-auth';
-import { dropGuestTransfer, retryGuestTransfer, startGuestTransfer } from '@/lib/actions/guest-transfer';
+import { dropGuestTransfer, signInWithGoogle, startGuestTransfer } from '@/lib/google-auth';
+import { retryGuestTransfer } from '@/lib/actions/guest-transfer';
 
 // Shown to a guest who picked a Google account that already has Noctus.
 export function ExistingAccountChoice({ boardCount }: { boardCount: number }) {
@@ -17,9 +17,7 @@ export function ExistingAccountChoice({ boardCount }: { boardCount: number }) {
         setErrorMessage(null);
         try {
             if (bringBoards) {
-                if (!(await startGuestTransfer())) {
-                    throw new Error('The transfer did not start');
-                }
+                await startGuestTransfer();
             } else {
                 await dropGuestTransfer();
             }
