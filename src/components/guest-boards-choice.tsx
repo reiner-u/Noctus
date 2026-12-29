@@ -40,6 +40,9 @@ export function ExistingAccountChoice({ boardCount }: { boardCount: number }) {
                     ? `Do you want to bring ${boards} along when you sign in? They'll be added next to the boards you already have.`
                     : 'You can sign in to it instead.'}
             </p>
+            <p className="mt-2 text-sm font-medium">
+                Google opens once more to sign you in. Choose the same Google account again.
+            </p>
             <div className="mt-4 flex flex-wrap gap-2">
                 {boardCount > 0 && (
                     <Button onClick={() => signIn(true)} disabled={pending}>Sign in and bring {boardCount === 1 ? 'it' : 'them'} along</Button>
