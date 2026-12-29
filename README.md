@@ -4,7 +4,7 @@ A Notion-inspired scheduling and database app, built to replace a partner's Noti
 
 At its core it's a dynamic table system: create a board, define whatever columns you actually need (text, number, date, boolean, a per-row weighted grade, or a user-defined select/dropdown with colored options), add rows, and edit cells directly or through a slide-over panel that shows one row's full set of properties at once. Boards can be grouped into folders, opened as tabs, and a Notion-style "Master Schedule" starter template is one click away from the same menu that creates a blank board. Dates show how many days until they're due, or how overdue they are, computed live rather than stored.
 
-**Live:** [noctus-weld.vercel.app](https://noctus-weld.vercel.app/). Login is currently restricted to two allow-listed Google accounts while the app is in Google's OAuth Testing mode, so this isn't an open public demo the way a couple of my other projects are.
+**Live:** [noctus-weld.vercel.app](https://noctus-weld.vercel.app/). Press "Try as guest" to look around without an account, or log in with Google to keep your boards.
 
 ---
 
@@ -17,6 +17,16 @@ Rather than a fixed `assignments` table with hardcoded columns, boards are fully
 ### Auth and access control
 
 Google OAuth via Supabase Auth. Every table's Row Level Security policy traces ownership back to `boards.owner_id` through joins, `properties`, `entries`, and `folders` check `boards.owner_id` directly, while `cell_values` and `property_options` go two hops deep (`cell_values` → `entries` → `boards`; `property_options` → `properties` → `boards`). Supabase's auto-expose-tables setting is intentionally disabled project-wide, so explicit `GRANT` statements are required alongside every RLS policy, a role-level permission check that Postgres evaluates *before* RLS ever runs, and a distinct failure mode from it (a missing `GRANT` produces a `42501 permission denied` even when the RLS policy itself is correct).
+
+### Guest mode
+
+"Try as guest" signs a visitor in as a Supabase anonymous user, which gets a real user id, so guest boards live in the same tables behind the same RLS policies as everyone else's. Guests are limited to 5 boards with 10 rows each, plus smaller caps on columns, options, folders, text length and changes per minute. All of that is enforced by Postgres triggers rather than the app, since the publishable key is public by design and anyone can call the API without going through the UI. The triggers take an advisory lock per parent, because without one, several requests at the same moment can all count 4 boards and all add a 5th.
+
+Reaching a limit opens a popup that offers to remove something or create an account. Server Actions return limits as normal values instead of throwing them, because Next.js hides the message of a thrown error in production.
+
+Creating an account links Google to the guest user, so the id stays the same and nothing has to move. If that Google account already has a Noctus account, linking is refused and the guest is asked whether to bring their boards along. Moving them takes a one-hour, single-use token created while still signed in as the guest, and only its hash is stored, so both sides have to be proven.
+
+Cloudflare Turnstile checks for bots before a guest is created, there can be at most 300 guests at once, and a daily `pg_cron` job deletes guests nobody has used for 30 days. The SQL is in `supabase/`, each migration with an undo script, and the tests in `supabase/tests` run against the real database and always end in an error on purpose, so Postgres rolls everything back.
 
 ### The board table
 
@@ -65,8 +75,11 @@ src/
       layout.tsx              : shared shell, fetches boards + folders for the sidebar, wraps everything in the tabs Context
       page.tsx                : empty/landing state
       board/[boardId]/page.tsx: fetches one board's full data, renders header + toolbar + table
-    auth/callback/route.ts    : OAuth callback handler
-    login/page.tsx            : Google sign-in
+      guest-boards/page.tsx   : asks what to do with guest boards when the account already exists
+    (public)/                 : home page (/about, also "/" when signed out), privacy policy, terms
+    auth/callback/route.ts    : OAuth callback handler, also finishes turning a guest into an account
+    auth/guest-transfer/route.ts: starts or cancels moving guest boards
+    login/page.tsx            : Google sign-in and "Try as guest"
   components/
     board-header.tsx          : editable title + description, click-in-place, autosave on blur
     board-toolbar.tsx         : filter toggle, sort dropdown, add property, add entry, delete board
@@ -78,10 +91,16 @@ src/
     folder-row.tsx            : per-folder rename + "..." menu (new board, delete)
     tabs-context.tsx          : the open-tabs Context, shared between the sidebar and the tab bar
     tab-bar.tsx               : renders open tabs, handles closing and picking where to go next
+    guest-sign-in.tsx         : the guest button, bot check and limits on the login page
+    guest-boards-choice.tsx   : bring guest boards along, leave them, or stay a guest
+    create-account-button.tsx : links Google to the current guest
+    limits-context.tsx        : the limit popup, and the wrapper every action call goes through
     cell-inputs/
       text-cell.tsx / number-cell.tsx / date-cell.tsx / boolean-cell.tsx / select-cell.tsx / grade-cell.tsx
   lib/
     actions/boards.ts         : every Server Action, CRUD for boards, folders, properties, options, entries, cell values
+    limits.ts / guest-limits.ts: limit messages and the numbers in them
+    guest-transfer.ts / google-auth.ts / turnstile.ts: moving guest boards, Google sign-in, the bot check
     queries/boards.ts         : read queries, getBoards, getFolders, getBoard (joins everything a board view needs)
     course-grades.ts          : the math behind the grade totals
     due-date.ts               : days until a due date, and how urgent that is
@@ -89,6 +108,8 @@ src/
     option-colors.ts          : the theme's six accent colors, used for select options
     supabase/                 : client.ts, server.ts, proxy.ts (browser/server/middleware Supabase clients)
     types.ts                  : Board, Folder, Property, PropertyOption, BoardEntry, CellValue, BoardView
+supabase/
+  migrations/ undo/ tests/    : guest limits, moving boards, and the cleanup, with a way back for each
 ```
 
 ---
@@ -106,6 +127,8 @@ npm run dev
 ```
 
 Needs a `.env.local` with `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` pointing at a Supabase project with the schema described above (boards, properties, property_options, entries, cell_values, folders), plus a Google OAuth client registered in Google Cloud Console with both `http://localhost:3000` and the deployed URL as authorized origins.
+
+Guest mode is optional. The button only shows when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set, and it needs the SQL in `supabase/migrations`, plus anonymous sign-ins, manual linking and Turnstile turned on in Supabase's Auth settings.
 
 ---
 
