@@ -1,6 +1,9 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
+// Open to everyone, signed in or not.
+const PUBLIC_PATHS = ['/about', '/privacy', '/terms']
+
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
@@ -45,8 +48,15 @@ export async function updateSession(request: NextRequest) {
   if (
     !user &&
     !request.nextUrl.pathname.startsWith('/login') &&
-    !request.nextUrl.pathname.startsWith('/auth')
+    !request.nextUrl.pathname.startsWith('/auth') &&
+    !PUBLIC_PATHS.includes(request.nextUrl.pathname)
   ) {
+    // The app lives at "/", so signed out visitors get the public home page
+    // there. A rewrite keeps the address as it is.
+    if (request.nextUrl.pathname === '/') {
+      return NextResponse.rewrite(new URL('/about', request.url))
+    }
+
     // no user, potentially respond by redirecting the user to the login page
     const url = request.nextUrl.clone()
     url.pathname = '/login'

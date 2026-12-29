@@ -2,6 +2,7 @@
 
 import {createClient} from '@/lib/supabase/client';
 import { GuestSignIn } from '@/components/guest-sign-in';
+import { PolicyLinks } from '@/components/policy-links';
 import { linkGoogleToGuest, signInWithGoogle } from '@/lib/google-auth';
 
 export default function LoginPage() {
@@ -26,6 +27,9 @@ export default function LoginPage() {
                 Login with Google
             </button>
             <GuestSignIn />
+            <div className="mt-8">
+                <PolicyLinks />
+            </div>
         </div>
     );
 }
