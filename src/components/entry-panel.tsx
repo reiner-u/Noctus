@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import type { Property, PropertyOption, CellValue, PropertyType } from '@/lib/types';
-import { deleteEntry, updateCellValue } from '@/lib/actions/boards';
+import { addProperty, deleteEntry, updateCellValue } from '@/lib/actions/boards';
 import { TextCell } from '@/components/cell-inputs/text-cell';
 import { NumberCell } from '@/components/cell-inputs/number-cell';
 import { DateCell } from '@/components/cell-inputs/date-cell';
@@ -36,7 +36,7 @@ export function EntryPanel({ entryId, boardId, properties, propertyOptions, cell
     // The latest save for each property. Only the latest matters, so fixing
     // a value that failed to save also clears that failure.
     const saves = useRef(new Map<string, Promise<void>>());
-    const [busy, setBusy] = useState<'saving' | 'cancelling' | null>(null);
+    const [busy, setBusy] = useState<'saving' | 'cancelling' | 'adding' | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
     function save(propertyId: string, type: SaveArgs[3], value: SaveArgs[4]) {
@@ -95,6 +95,20 @@ export function EntryPanel({ entryId, boardId, properties, propertyOptions, cell
         close();
     }
 
+    // For boards without any columns, where the panel would be empty.
+    async function addFirstColumn() {
+        if (busy) return;
+        setBusy('adding');
+        setErrorMessage(null);
+        try {
+            await addProperty(boardId, 'Name', 'text');
+        } catch {
+            setErrorMessage("Couldn't add a column. Please try again.");
+        } finally {
+            setBusy(null);
+        }
+    }
+
     return (
         <Sheet open={!!entryId} onOpenChange={(open) => { if (!open) saveAndClose(); }}>
             <SheetContent side="right" ref={contentRef}>
@@ -103,6 +117,16 @@ export function EntryPanel({ entryId, boardId, properties, propertyOptions, cell
                 </SheetHeader>
 
                 <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-1">
+                    {properties.length === 0 && (
+                        <div className="flex flex-col items-start gap-3 px-4">
+                            <p className="text-sm text-muted-foreground">
+                                This board doesn&apos;t have any columns yet, so there&apos;s nothing to fill in.
+                            </p>
+                            <Button variant="outline" onClick={addFirstColumn} disabled={busy !== null}>
+                                {busy === 'adding' ? 'Adding...' : 'Add a Name column'}
+                            </Button>
+                        </div>
+                    )}
                     {properties.map((prop) => {
                         const cellValue = cellValues.find((cv) => cv.entry_id === entryId && cv.property_id === prop.id);
                         return (

@@ -13,14 +13,27 @@ export async function createBoard(folderId: string | null = null) {
     const { data } = await supabase.auth.getClaims();
     const userId = data?.claims.sub;
 
-    const { error } = await supabase.from('boards').insert({
-        title: 'Untitled board',
-        owner_id: userId,
-        folder_id: folderId,
-    });
+    const { data: board, error } = await supabase
+        .from('boards')
+        .insert({
+            title: 'Untitled board',
+            owner_id: userId,
+            folder_id: folderId,
+        })
+        .select('id')
+        .single();
 
     if (error) {
         throw new Error(`Failed to create board: ${error.message}`);
+    }
+
+    // Without a column there's nothing to fill in when adding an entry. The
+    // board still works if this fails, the entry panel offers to add one.
+    const { error: propertyError } = await supabase
+        .from('properties')
+        .insert({ board_id: board.id, name: 'Name', type: 'text', sort_order: 0 });
+    if (propertyError) {
+        console.error('Error adding the first column:', propertyError.message);
     }
 
     revalidatePath('/', 'layout');
