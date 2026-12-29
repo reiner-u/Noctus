@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import {createClient} from '@/lib/supabase/client';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { dropGuestTransfer } from '@/lib/actions/guest-transfer';
+import { CreateAccountButton } from '@/components/create-account-button';
 import { Button } from '@/components/ui/button';
 import {
     AlertDialog,
@@ -29,6 +31,15 @@ export function SidebarFooter({ user, boardCount }: { user: any; boardCount: num
     }
 
     async function handleSignOut() {
+        if (user?.is_anonymous) {
+            // Otherwise the next account to sign in here could get the boards
+            // of a guest who started moving them and then changed their mind.
+            try {
+                await dropGuestTransfer();
+            } catch (error) {
+                console.error('Error clearing the guest transfer:', error);
+            }
+        }
         const { error } = await supabase.auth.signOut();
         if (error) {
             console.error('Error during sign out:', error.message);
@@ -45,6 +56,7 @@ export function SidebarFooter({ user, boardCount }: { user: any; boardCount: num
                 <ThemeToggle />
             </div>
             <div className="text-sm mb-4">{user?.email || (user?.is_anonymous ? 'Guest' : 'Unknown user')}</div>
+            {user?.is_anonymous && <CreateAccountButton className="mb-2 w-full" />}
             <button
                 onClick={handleSignOutClick}
                 className="px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600"
@@ -59,6 +71,7 @@ export function SidebarFooter({ user, boardCount }: { user: any; boardCount: num
                         You&apos;re using Noctus as a guest. If you sign out, you&apos;ll lose{' '}
                         {boardCount === 1 ? 'your board' : `all ${boardCount} of your boards`} and everything in{' '}
                         {boardCount === 1 ? 'it' : 'them'}, and there&apos;s no way to get back in.
+                        Create an account with Google to keep {boardCount === 1 ? 'it' : 'them'}.
                     </AlertDialogDescription>
                     <AlertDialogFooter>
                         <AlertDialogCancel asChild>
@@ -67,6 +80,7 @@ export function SidebarFooter({ user, boardCount }: { user: any; boardCount: num
                         <AlertDialogAction asChild>
                             <Button variant="destructive" onClick={handleSignOut}>Sign out anyway</Button>
                         </AlertDialogAction>
+                        <CreateAccountButton />
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>

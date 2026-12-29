@@ -2,22 +2,17 @@
 
 import {createClient} from '@/lib/supabase/client';
 import { GuestSignIn } from '@/components/guest-sign-in';
+import { linkGoogleToGuest, signInWithGoogle } from '@/lib/google-auth';
 
 export default function LoginPage() {
-    const supabase = createClient();
-
     async function handleGoogleLogin() {
-        const { data, error } = await supabase.auth.signInWithOAuth({
-            provider: 'google',
-            options: {
-                redirectTo: `${window.location.origin}/auth/callback`,
-            }
-        });
+        // A guest who ends up here still has boards, so Google gets linked to
+        // them. A normal login would leave those boards behind.
+        const { data } = await createClient().auth.getUser();
+        const error = data.user?.is_anonymous ? await linkGoogleToGuest() : await signInWithGoogle();
 
         if (error) {
             console.error('Error during login:', error.message);
-        } else {
-            console.log('Login successful:', data);
         }
     }
     return (
