@@ -9,6 +9,8 @@ import { DateCell } from '@/components/cell-inputs/date-cell';
 import { BooleanCell } from '@/components/cell-inputs/boolean-cell';
 import { SelectCell } from '@/components/cell-inputs/select-cell';
 import { GradeCell } from '@/components/cell-inputs/grade-cell';
+import { useLimits } from '@/components/limits-context';
+import { isLimited } from '@/lib/limits';
 import { isEntryDone } from '@/lib/entry-status';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,10 +34,11 @@ interface EntryPanelProps {
 }
 
 export function EntryPanel({ entryId, boardId, properties, propertyOptions, cellValues, onClose }: EntryPanelProps) {
+    const { attempt, showLimit } = useLimits();
     const contentRef = useRef<HTMLDivElement>(null);
     // The latest save for each property. Only the latest matters, so fixing
     // a value that failed to save also clears that failure.
-    const saves = useRef(new Map<string, Promise<void>>());
+    const saves = useRef(new Map<string, ReturnType<typeof updateCellValue>>());
     const [busy, setBusy] = useState<'saving' | 'cancelling' | 'adding' | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -67,7 +70,11 @@ export function EntryPanel({ entryId, boardId, properties, propertyOptions, cell
         setBusy('saving');
         const results = await Promise.allSettled(saves.current.values());
         setBusy(null);
-        if (results.some((result) => result.status === 'rejected')) {
+        const limited = results.map((result) => result.status === 'fulfilled' ? result.value : null).find(isLimited);
+        if (limited) {
+            showLimit(limited.limit);
+        }
+        if (limited || results.some((result) => result.status === 'rejected')) {
             // Forgotten once shown, so it can't block closing a second time.
             saves.current.clear();
             setErrorMessage("Some of this entry didn't save. Change the value and try again, or close the panel to leave it as it is.");
@@ -84,15 +91,11 @@ export function EntryPanel({ entryId, boardId, properties, propertyOptions, cell
         // Clicking Cancel still triggers a save on the input that was
         // focused. Let it finish first, so it can't arrive after the delete.
         await Promise.allSettled(saves.current.values());
-        try {
-            await deleteEntry(entryId, boardId);
-        } catch {
-            setErrorMessage("Couldn't remove this entry. Please try again.");
-            return;
-        } finally {
-            setBusy(null);
+        const removed = await attempt(() => deleteEntry(entryId, boardId), "Couldn't remove this entry");
+        setBusy(null);
+        if (removed.ok) {
+            close();
         }
-        close();
     }
 
     // For boards without any columns, where the panel would be empty.
@@ -100,13 +103,8 @@ export function EntryPanel({ entryId, boardId, properties, propertyOptions, cell
         if (busy) return;
         setBusy('adding');
         setErrorMessage(null);
-        try {
-            await addProperty(boardId, 'Name', 'text');
-        } catch {
-            setErrorMessage("Couldn't add a column. Please try again.");
-        } finally {
-            setBusy(null);
-        }
+        await attempt(() => addProperty(boardId, 'Name', 'text'), "Couldn't add a column");
+        setBusy(null);
     }
 
     return (

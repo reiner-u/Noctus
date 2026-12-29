@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react';
 import type { Property, PropertyOption, CellValue, PropertyType } from '@/lib/types';
 import { updateProperty, deleteProperty, addPropertyOption, deletePropertyOption } from '@/lib/actions/boards';
+import { useLimits } from '@/components/limits-context';
 import { Button } from '@/components/ui/button';
 import { Trash2, Check, X } from 'lucide-react';
 import { getOptionColor } from '@/lib/option-colors';
@@ -17,6 +18,7 @@ interface PropertyHeaderProps {
 }
 
 export function PropertyHeader({ property, boardId, cellValues, propertyOptions }: PropertyHeaderProps) {
+    const { attempt } = useLimits();
     const [isEditing, setIsEditing] = useState(false);
     const [draftName, setDraftName] = useState(property.name);
     const [draftType, setDraftType] = useState<PropertyType>(property.type);
@@ -45,16 +47,12 @@ export function PropertyHeader({ property, boardId, cellValues, propertyOptions 
             return;
         }
         isBusyRef.current = true;
-        try {
-            await addPropertyOption(property.id, boardId, newOptionLabel.trim());
+        const added = await attempt(() => addPropertyOption(property.id, boardId, newOptionLabel.trim()), "Couldn't add the option");
+        isBusyRef.current = false;
+        // Leave whatever was typed in place on failure, same reasoning as
+        // handleSave below, don't throw away input over a failed save.
+        if (added.ok) {
             setNewOptionLabel('');
-        } catch (error) {
-            // Leave whatever was typed in place on failure, same
-            // reasoning as handleSave below, don't throw away input
-            // over a failed save.
-            alert(`Couldn't add option: ${error instanceof Error ? error.message : 'unknown error'}`);
-        } finally {
-            isBusyRef.current = false;
         }
     }
 
@@ -80,17 +78,14 @@ export function PropertyHeader({ property, boardId, cellValues, propertyOptions 
             }
         }
 
-        try {
-            isBusyRef.current = true;
-            await updateProperty(property.id, boardId, draftName, draftType);
+        isBusyRef.current = true;
+        const saved = await attempt(() => updateProperty(property.id, boardId, draftName, draftType), "Couldn't save the column");
+        isBusyRef.current = false;
+        // Stay in edit mode on failure instead of silently reverting,
+        // whatever was typed is still worth keeping around while the
+        // person figures out what went wrong.
+        if (saved.ok) {
             setIsEditing(false);
-        } catch (error) {
-            // Stay in edit mode on failure instead of silently reverting,
-            // whatever was typed is still worth keeping around while the
-            // person figures out what went wrong.
-            alert(`Couldn't save: ${error instanceof Error ? error.message : 'unknown error'}`);
-        } finally {
-            isBusyRef.current = false;
         }
     }
 
@@ -117,6 +112,11 @@ export function PropertyHeader({ property, boardId, cellValues, propertyOptions 
                     // add-option input), that's not "clicking away",
                     // just moving between controls in the same session.
                     if (e.currentTarget.contains(e.relatedTarget as Node)) {
+                        return;
+                    }
+                    // The limit popup takes focus when it opens, that's not
+                    // "clicking away" either.
+                    if (e.relatedTarget?.closest('[role="alertdialog"]')) {
                         return;
                     }
                     if (cancelledRef.current) {
@@ -171,13 +171,8 @@ export function PropertyHeader({ property, boardId, cellValues, propertyOptions 
                                     onMouseDown={(e) => e.preventDefault()}
                                     onClick={async () => {
                                         isBusyRef.current = true;
-                                        try {
-                                            await deletePropertyOption(opt.id, boardId);
-                                        } catch (error) {
-                                            alert(`Couldn't delete option: ${error instanceof Error ? error.message : 'unknown error'}`);
-                                        } finally {
-                                            isBusyRef.current = false;
-                                        }
+                                        await attempt(() => deletePropertyOption(opt.id, boardId), "Couldn't delete the option");
+                                        isBusyRef.current = false;
                                     }}
                                 >
                                     <X />
@@ -216,13 +211,9 @@ export function PropertyHeader({ property, boardId, cellValues, propertyOptions 
             <Button
                 variant="ghost"
                 size="icon"
-                onClick={async () => {
+                onClick={() => {
                     if (confirm(`Delete "${property.name}"? This deletes every value stored under it too.`)) {
-                        try {
-                            await deleteProperty(property.id, boardId);
-                        } catch (error) {
-                            alert(`Couldn't delete: ${error instanceof Error ? error.message : 'unknown error'}`);
-                        }
+                        attempt(() => deleteProperty(property.id, boardId), "Couldn't delete the column");
                     }
                 }}
             >

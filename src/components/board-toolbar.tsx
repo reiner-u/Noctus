@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { deleteBoard } from '@/lib/actions/boards';
-import { unstable_rethrow } from 'next/navigation';
+import { useLimits } from '@/components/limits-context';
 import { Columns3, Rows3, Filter, Trash2 } from 'lucide-react';
 import type { Property } from '@/lib/types';
 import type { SortingState } from '@tanstack/react-table';
@@ -30,6 +30,7 @@ export function BoardToolbar({
     showFilters,
     onToggleFilters,
 }: BoardToolbarProps) {
+    const { attempt } = useLimits();
     // Single-column sort for now, sorting[0] is the only entry TanStack
     // ever gets told to set from here. Encoded as "propertyId:asc" or
     // "propertyId:desc" so one <select> can represent both the column
@@ -79,17 +80,9 @@ export function BoardToolbar({
             <Button
                 variant="ghost"
                 size="icon"
-                onClick={async () => {
+                onClick={() => {
                     if (confirm(`Delete "${boardTitle}"? This deletes every property, row, and value on it too.`)) {
-                        try {
-                            await deleteBoard(boardId);
-                        } catch (error) {
-                            // Clicking this always deletes the board you're
-                            // currently on, so this always redirects, and
-                            // always needs the same untouched re-throw.
-                            unstable_rethrow(error);
-                            alert(`Couldn't delete: ${error instanceof Error ? error.message : 'unknown error'}`);
-                        }
+                        attempt(() => deleteBoard(boardId), "Couldn't delete the board");
                     }
                 }}
                 aria-label="Delete board"

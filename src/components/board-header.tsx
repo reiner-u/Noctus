@@ -3,12 +3,14 @@
 import { useState, useRef } from 'react';
 import type { Board } from '@/lib/types';
 import { updateBoard } from '@/lib/actions/boards';
+import { useLimits } from '@/components/limits-context';
 
 interface BoardHeaderProps {
     board: Board;
 }
 
 export function BoardHeader({ board }: BoardHeaderProps) {
+    const { attempt } = useLimits();
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [isEditingDescription, setIsEditingDescription] = useState(false);
     const [draftTitle, setDraftTitle] = useState(board.title);
@@ -29,11 +31,9 @@ export function BoardHeader({ board }: BoardHeaderProps) {
             setIsEditingTitle(false);
             return;
         }
-        try {
-            await updateBoard(board.id, draftTitle, board.description);
+        const saved = await attempt(() => updateBoard(board.id, draftTitle, board.description), "Couldn't save the board");
+        if (saved.ok) {
             setIsEditingTitle(false);
-        } catch (error) {
-            alert(`Couldn't save: ${error instanceof Error ? error.message : 'unknown error'}`);
         }
     }
 
@@ -49,11 +49,9 @@ export function BoardHeader({ board }: BoardHeaderProps) {
             setIsEditingDescription(false);
             return;
         }
-        try {
-            await updateBoard(board.id, board.title, normalized);
+        const saved = await attempt(() => updateBoard(board.id, board.title, normalized), "Couldn't save the board");
+        if (saved.ok) {
             setIsEditingDescription(false);
-        } catch (error) {
-            alert(`Couldn't save: ${error instanceof Error ? error.message : 'unknown error'}`);
         }
     }
 

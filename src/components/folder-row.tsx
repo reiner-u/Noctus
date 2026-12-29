@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react';
 import type { Folder } from '@/lib/types';
 import { renameFolder, deleteFolder, createBoard, createMasterScheduleTemplate } from '@/lib/actions/boards';
+import { useLimits } from '@/components/limits-context';
 import { Button } from '@/components/ui/button';
 import { MoreHorizontal } from 'lucide-react';
 import {
@@ -17,6 +18,7 @@ interface FolderRowProps {
 }
 
 export function FolderRow({ folder }: FolderRowProps) {
+    const { attempt } = useLimits();
     const [isEditing, setIsEditing] = useState(false);
     const [draftName, setDraftName] = useState(folder.name);
     // Same Escape/blur race guard BoardHeader and PropertyHeader both
@@ -34,11 +36,9 @@ export function FolderRow({ folder }: FolderRowProps) {
             setIsEditing(false);
             return;
         }
-        try {
-            await renameFolder(folder.id, draftName);
+        const saved = await attempt(() => renameFolder(folder.id, draftName), "Couldn't rename the folder");
+        if (saved.ok) {
             setIsEditing(false);
-        } catch (error) {
-            alert(`Couldn't save: ${error instanceof Error ? error.message : 'unknown error'}`);
         }
     }
 
@@ -89,21 +89,17 @@ export function FolderRow({ folder }: FolderRowProps) {
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
-                    <DropdownMenuItem onClick={() => createBoard(folder.id)}>
+                    <DropdownMenuItem onClick={() => attempt(() => createBoard(folder.id), "Couldn't create the board")}>
                         New board
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => createMasterScheduleTemplate(folder.id)}>
+                    <DropdownMenuItem onClick={() => attempt(() => createMasterScheduleTemplate(folder.id), "Couldn't finish creating the board")}>
                         Master Schedule template
                     </DropdownMenuItem>
                     <DropdownMenuItem
                         variant="destructive"
-                        onClick={async () => {
+                        onClick={() => {
                             if (confirm(`Delete "${folder.name}"? Its boards will be ungrouped, not deleted.`)) {
-                                try {
-                                    await deleteFolder(folder.id);
-                                } catch (error) {
-                                    alert(`Couldn't delete: ${error instanceof Error ? error.message : 'unknown error'}`);
-                                }
+                                attempt(() => deleteFolder(folder.id), "Couldn't delete the folder");
                             }
                         }}
                     >

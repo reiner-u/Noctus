@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { unstable_rethrow } from 'next/navigation';
 import type { Board, Folder } from '@/lib/types';
 import { SidebarFooter } from '@/components/sidebar-footer';
 import { createBoard, createFolder, createMasterScheduleTemplate, deleteBoard, moveBoardToFolder } from '@/lib/actions/boards';
 import { Button } from '@/components/ui/button';
 import { PanelLeftClose, PanelLeftOpen, Plus, MoreHorizontal } from 'lucide-react';
 import { useTabs } from '@/components/tabs-context';
+import { useLimits } from '@/components/limits-context';
 import { FolderRow } from '@/components/folder-row';
 import {
     DropdownMenu,
@@ -31,6 +31,7 @@ export function Sidebar({
 }) {
     const [isCollapsed, setIsCollapsed] = useState(false);
     const { openTab } = useTabs();
+    const { attempt } = useLimits();
 
     // One flat level only, a folder never contains another folder,
     // that's the scoping call from the phases-part-2 doc.
@@ -73,7 +74,7 @@ export function Sidebar({
                                 {folders.map((folder) => (
                                     <DropdownMenuItem
                                         key={folder.id}
-                                        onClick={() => moveBoardToFolder(board.id, folder.id)}
+                                        onClick={() => attempt(() => moveBoardToFolder(board.id, folder.id), "Couldn't move the board")}
                                     >
                                         {folder.name}
                                     </DropdownMenuItem>
@@ -81,26 +82,15 @@ export function Sidebar({
                             </DropdownMenuSubContent>
                         </DropdownMenuSub>
                         {board.folder_id && (
-                            <DropdownMenuItem onClick={() => moveBoardToFolder(board.id, null)}>
+                            <DropdownMenuItem onClick={() => attempt(() => moveBoardToFolder(board.id, null), "Couldn't move the board")}>
                                 Remove from folder
                             </DropdownMenuItem>
                         )}
                         <DropdownMenuItem
                             variant="destructive"
-                            onClick={async () => {
+                            onClick={() => {
                                 if (confirm(`Delete "${board.title}"? This deletes every property, row, and value on it too.`)) {
-                                    try {
-                                        await deleteBoard(board.id);
-                                    } catch (error) {
-                                        // deleteBoard calls redirect() when you delete
-                                        // the board you're currently viewing, which
-                                        // works by throwing a special error Next's own
-                                        // framework catches. Re-throw it untouched so
-                                        // that still works, only alert on a genuine
-                                        // failure.
-                                        unstable_rethrow(error);
-                                        alert(`Couldn't delete: ${error instanceof Error ? error.message : 'unknown error'}`);
-                                    }
+                                    attempt(() => deleteBoard(board.id), "Couldn't delete the board");
                                 }
                             }}
                         >
@@ -142,13 +132,13 @@ export function Sidebar({
                                     </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="start">
-                                    <DropdownMenuItem onClick={() => createBoard()}>
+                                    <DropdownMenuItem onClick={() => attempt(() => createBoard(), "Couldn't create the board")}>
                                         New board
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => createFolder('New folder')}>
+                                    <DropdownMenuItem onClick={() => attempt(() => createFolder('New folder'), "Couldn't create the folder")}>
                                         New folder
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => createMasterScheduleTemplate()}>
+                                    <DropdownMenuItem onClick={() => attempt(() => createMasterScheduleTemplate(), "Couldn't finish creating the board")}>
                                         Master Schedule template
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>

@@ -4,5 +4,10 @@
 export const GUEST_LIMITS = {
     boards: 5,
     rowsPerBoard: 10,
+    columnsPerBoard: 15,
+    optionsPerDropdown: 20,
+    folders: 5,
+    textLength: 1000,
+    changesPerMinute: 60,
     inactiveDays: 30,
 } as const;

@@ -6,6 +6,10 @@ import type { PropertyType } from '@/lib/types';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { nextOptionColor } from '@/lib/option-colors';
+import { limitedOrThrow } from '@/lib/limits';
+
+// Every action here returns a Limited when the database refused it because of
+// a limit, see lib/limits.ts. Components call them through useLimits().attempt.
 
 export async function createBoard(folderId: string | null = null) {
     const supabase = await createClient();
@@ -24,7 +28,7 @@ export async function createBoard(folderId: string | null = null) {
         .single();
 
     if (error) {
-        throw new Error(`Failed to create board: ${error.message}`);
+        return limitedOrThrow('Failed to create board', error);
     }
 
     // Without a column there's nothing to fill in when adding an entry. The
@@ -56,7 +60,7 @@ export async function createMasterScheduleTemplate(folderId: string | null = nul
         .select('id')
         .single();
     if (boardError) {
-        throw new Error(`Failed to create template board: ${boardError.message}`);
+        return limitedOrThrow('Failed to create template board', boardError);
     }
 
     const propertyDefs: { name: string; type: PropertyType }[] = [
@@ -79,7 +83,9 @@ export async function createMasterScheduleTemplate(folderId: string | null = nul
         )
         .select('id, name');
     if (propertiesError) {
-        throw new Error(`Failed to create template properties: ${propertiesError.message}`);
+        // The board itself was made, so let it show up.
+        revalidatePath('/', 'layout');
+        return limitedOrThrow('Failed to create template properties', propertiesError);
     }
 
     const progressProperty = properties.find((p) => p.name === 'Progress');
@@ -99,7 +105,9 @@ export async function createMasterScheduleTemplate(folderId: string | null = nul
 
     const { error: optionsError } = await supabase.from('property_options').insert(optionInserts);
     if (optionsError) {
-        throw new Error(`Failed to create template options: ${optionsError.message}`);
+        // The board itself was made, so let it show up.
+        revalidatePath('/', 'layout');
+        return limitedOrThrow('Failed to create template options', optionsError);
     }
 
     revalidatePath('/', 'layout');
@@ -115,7 +123,7 @@ export async function createFolder(name: string) {
         .from('folders')
         .select('sort_order');
     if (fetchError) {
-        throw new Error(`Failed to fetch existing folders: ${fetchError.message}`);
+        return limitedOrThrow('Failed to fetch existing folders', fetchError);
     }
 
     const sort_order = existingFolders && existingFolders.length > 0
@@ -128,7 +136,7 @@ export async function createFolder(name: string) {
         sort_order,
     });
     if (insertError) {
-        throw new Error(`Failed to create folder: ${insertError.message}`);
+        return limitedOrThrow('Failed to create folder', insertError);
     }
 
     revalidatePath('/', 'layout');
@@ -139,7 +147,7 @@ export async function renameFolder(folderId: string, name: string) {
 
     const { error } = await supabase.from('folders').update({ name }).eq('id', folderId);
     if (error) {
-        throw new Error(`Failed to rename folder: ${error.message}`);
+        return limitedOrThrow('Failed to rename folder', error);
     }
 
     revalidatePath('/', 'layout');
@@ -152,7 +160,7 @@ export async function deleteFolder(folderId: string) {
     // `on delete set null`, Postgres handles un-grouping them.
     const { error } = await supabase.from('folders').delete().eq('id', folderId);
     if (error) {
-        throw new Error(`Failed to delete folder: ${error.message}`);
+        return limitedOrThrow('Failed to delete folder', error);
     }
 
     revalidatePath('/', 'layout');
@@ -163,7 +171,7 @@ export async function moveBoardToFolder(boardId: string, folderId: string | null
 
     const { error } = await supabase.from('boards').update({ folder_id: folderId }).eq('id', boardId);
     if (error) {
-        throw new Error(`Failed to move board: ${error.message}`);
+        return limitedOrThrow('Failed to move board', error);
     }
 
     revalidatePath('/', 'layout');
@@ -177,7 +185,7 @@ export async function addPropertyOption(propertyId: string, boardId: string, lab
         .select('sort_order')
         .eq('property_id', propertyId);
     if (fetchError) {
-        throw new Error(`Failed to fetch existing options: ${fetchError.message}`);
+        return limitedOrThrow('Failed to fetch existing options', fetchError);
     }
 
     const sort_order = existingOptions && existingOptions.length > 0
@@ -191,7 +199,7 @@ export async function addPropertyOption(propertyId: string, boardId: string, lab
         color: nextOptionColor(existingOptions?.length ?? 0),
     });
     if (insertError) {
-        throw new Error(`Failed to add option: ${insertError.message}`);
+        return limitedOrThrow('Failed to add option', insertError);
     }
 
     revalidatePath(`/board/${boardId}`);
@@ -202,7 +210,7 @@ export async function deletePropertyOption(optionId: string, boardId: string) {
 
     const { error } = await supabase.from('property_options').delete().eq('id', optionId);
     if (error) {
-        throw new Error(`Failed to delete option: ${error.message}`);
+        return limitedOrThrow('Failed to delete option', error);
     }
 
     revalidatePath(`/board/${boardId}`);
@@ -216,7 +224,7 @@ export async function addProperty(boardId: string, name: string, type: PropertyT
         .select('sort_order')
         .eq('board_id', boardId);
     if (fetchError) {
-        throw new Error(`Failed to fetch existing properties: ${fetchError.message}`);
+        return limitedOrThrow('Failed to fetch existing properties', fetchError);
     }
 
     const sort_order = existingProperties && existingProperties.length > 0
@@ -230,7 +238,7 @@ export async function addProperty(boardId: string, name: string, type: PropertyT
         sort_order,
     });
     if (insertError) {
-        throw new Error(`Failed to add property: ${insertError.message}`);
+        return limitedOrThrow('Failed to add property', insertError);
     }
 
     revalidatePath(`/board/${boardId}`);
@@ -244,7 +252,7 @@ export async function addEntry(boardId: string) {
         .select('id, sort_order')
         .eq('board_id', boardId);
     if (fetchError) {
-        throw new Error(`Failed to fetch existing entries: ${fetchError.message}`);
+        return limitedOrThrow('Failed to fetch existing entries', fetchError);
     }
 
     const sort_order = existingEntries && existingEntries.length > 0
@@ -260,7 +268,7 @@ export async function addEntry(boardId: string) {
         .select('id')
         .single();
     if (insertError) {
-        throw new Error(`Failed to add entry: ${insertError.message}`);
+        return limitedOrThrow('Failed to add entry', insertError);
     }
 
     revalidatePath(`/board/${boardId}`);
@@ -309,7 +317,7 @@ export async function updateCellValue(
         .from('cell_values')
         .upsert(cellValueData, { onConflict: 'entry_id,property_id' });
     if (upsertError) {
-        throw new Error(`Failed to update cell value: ${upsertError.message}`);
+        return limitedOrThrow('Failed to update cell value', upsertError);
     }
 
     revalidatePath(`/board/${boardId}`);
@@ -323,7 +331,7 @@ export async function updateBoard(boardId: string, title: string, description: s
         .update({ title, description })
         .eq('id', boardId);
     if (error) {
-        throw new Error(`Failed to update board: ${error.message}`);
+        return limitedOrThrow('Failed to update board', error);
     }
 
     revalidatePath(`/board/${boardId}`);
@@ -334,7 +342,7 @@ export async function deleteBoard(boardId: string) {
 
     const { error } = await supabase.from('boards').delete().eq('id', boardId);
     if (error) {
-        throw new Error(`Failed to delete board: ${error.message}`);
+        return limitedOrThrow('Failed to delete board', error);
     }
 
     revalidatePath('/', 'layout');
@@ -364,7 +372,7 @@ export async function updateProperty(propertyId: string, boardId: string, name: 
         .eq('id', propertyId)
         .single();
     if (fetchError) {
-        throw new Error(`Failed to fetch property: ${fetchError.message}`);
+        return limitedOrThrow('Failed to fetch property', fetchError);
     }
 
     // Clearing all seven typed columns (not just the old type's) matters:
@@ -384,7 +392,7 @@ export async function updateProperty(propertyId: string, boardId: string, name: 
             })
             .eq('property_id', propertyId);
         if (clearError) {
-            throw new Error(`Failed to clear cell values: ${clearError.message}`);
+            return limitedOrThrow('Failed to clear cell values', clearError);
         }
     }
 
@@ -396,7 +404,7 @@ export async function updateProperty(propertyId: string, boardId: string, name: 
         })
         .eq('id', propertyId); 
     if (updateError) {
-        throw new Error(`Failed to update property: ${updateError.message}`);
+        return limitedOrThrow('Failed to update property', updateError);
     }
     
     revalidatePath(`/board/${boardId}`);
@@ -407,7 +415,7 @@ export async function deleteProperty(propertyId: string, boardId: string) {
 
     const { error } = await supabase.from('properties').delete().eq('id', propertyId);
     if (error) {
-        throw new Error(`Failed to delete property: ${error.message}`);
+        return limitedOrThrow('Failed to delete property', error);
     }
 
 
@@ -419,7 +427,7 @@ export async function deleteEntry(entryId: string, boardId: string) {
 
     const { error } = await supabase.from('entries').delete().eq('id', entryId);
     if (error) {
-        throw new Error(`Failed to delete entry: ${error.message}`);
+        return limitedOrThrow('Failed to delete entry', error);
     }
 
     revalidatePath(`/board/${boardId}`);

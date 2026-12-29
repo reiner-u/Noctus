@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {createClient} from '@/lib/supabase/client';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { dropGuestTransfer } from '@/lib/google-auth';
+import { GUEST_LIMITS } from '@/lib/guest-limits';
 import { CreateAccountButton } from '@/components/create-account-button';
 import { Button } from '@/components/ui/button';
 import {
@@ -56,7 +57,16 @@ export function SidebarFooter({ user, boardCount }: { user: any; boardCount: num
                 <ThemeToggle />
             </div>
             <div className="text-sm mb-4">{user?.email || (user?.is_anonymous ? 'Guest' : 'Unknown user')}</div>
-            {user?.is_anonymous && <CreateAccountButton className="mb-2 w-full" />}
+            {user?.is_anonymous && (
+                <div className="mb-2">
+                    <p className="text-xs font-medium">{boardCount} of {GUEST_LIMITS.boards} guest boards used</p>
+                    <p className="mt-1 mb-3 text-xs text-muted-foreground">
+                        Your boards only open in this browser, and are deleted after {GUEST_LIMITS.inactiveDays} days
+                        without activity.
+                    </p>
+                    <CreateAccountButton className="w-full" />
+                </div>
+            )}
             <button
                 onClick={handleSignOutClick}
                 className="px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600"

@@ -26,6 +26,8 @@ import { Trash2 } from 'lucide-react';
 import { PropertyHeader } from '@/components/property-header';
 import { EntryPanel } from '@/components/entry-panel';
 import { BoardToolbar } from '@/components/board-toolbar';
+import { useLimits } from '@/components/limits-context';
+import { GUEST_LIMITS } from '@/lib/guest-limits';
 import { CourseGrades } from '@/components/course-grades';
 
 interface BoardTableProps {
@@ -49,6 +51,7 @@ function inRange(row: Row<BoardEntry>, columnId: string, filterValue: [number | 
 }
 
 export function BoardTable({ boardId, boardTitle, properties, propertyOptions, entries, cellValues }: BoardTableProps) {
+    const { attempt, isGuest } = useLimits();
     const [sorting, setSorting] = useState<SortingState>([]);
     const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
     // Which entry (if any) the side panel is showing, null means closed.
@@ -56,8 +59,10 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
     const [showFilters, setShowFilters] = useState(false);
 
     async function handleAddEntry() {
-        const newEntryId = await addEntry(boardId);
-        setOpenEntryId(newEntryId);
+        const added = await attempt(() => addEntry(boardId), "Couldn't add the row");
+        if (added.ok) {
+            setOpenEntryId(added.value);
+        }
     }
 
     // PropertyHeader holds its own local edit-mode state (isEditing,
@@ -79,6 +84,10 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
         if (!prop) return null;
         return <PropertyHeader property={prop} boardId={boardId} cellValues={cellValues} propertyOptions={propertyOptions} />;
     }, []);
+
+    const saveCell = useCallback((...args: Parameters<typeof updateCellValue>) => {
+        attempt(() => updateCellValue(...args), "Couldn't save that change");
+    }, [attempt]);
 
     // Same identity-stability reasoning as renderPropertyHeader above,
     // just for the actual data cells. TextCell/NumberCell/etc. are
@@ -105,7 +114,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                     <TextCell
                         value={cellValue.value_text}
                         onChange={(newValue) => {
-                            updateCellValue(boardId, info.row.original.id, prop.id, 'text', newValue);
+                            saveCell(boardId, info.row.original.id, prop.id, 'text', newValue);
                         }}
                     />
                 );
@@ -114,7 +123,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                     <NumberCell
                         value={cellValue.value_number}
                         onChange={(newValue) => {
-                            updateCellValue(boardId, info.row.original.id, prop.id, 'number', newValue);
+                            saveCell(boardId, info.row.original.id, prop.id, 'number', newValue);
                         }}
                     />
                 );
@@ -124,7 +133,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                         value={cellValue.value_date ? new Date(cellValue.value_date) : null}
                         isDone={isEntryDone(info.row.original.id, properties, propertyOptions, cellValues)}
                         onChange={(newValue) => {
-                            updateCellValue(boardId, info.row.original.id, prop.id, 'date', newValue);
+                            saveCell(boardId, info.row.original.id, prop.id, 'date', newValue);
                         }}
                     />
                 );
@@ -133,7 +142,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                     <BooleanCell
                         value={cellValue.value_boolean}
                         onChange={(newValue) => {
-                            updateCellValue(boardId, info.row.original.id, prop.id, 'boolean', newValue);
+                            saveCell(boardId, info.row.original.id, prop.id, 'boolean', newValue);
                         }}
                     />
                 );
@@ -143,7 +152,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                         value={cellValue.value_option_id}
                         options={propertyOptions.filter((opt) => opt.property_id === prop.id)}
                         onChange={(newValue) => {
-                            updateCellValue(boardId, info.row.original.id, prop.id, 'select', newValue);
+                            saveCell(boardId, info.row.original.id, prop.id, 'select', newValue);
                         }}
                     />
                 );
@@ -152,14 +161,14 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                     <GradeCell
                         value={{ grade: cellValue.value_grade, weight: cellValue.value_weight }}
                         onChange={(newValue) => {
-                            updateCellValue(boardId, info.row.original.id, prop.id, 'grade', newValue);
+                            saveCell(boardId, info.row.original.id, prop.id, 'grade', newValue);
                         }}
                     />
                 );
             default:
                 return null;
         }
-    }, []);
+    }, [saveCell]);
 
     const columns = useMemo(() => {
         // propertyOptions already comes back ordered by sort_order, so a
@@ -274,7 +283,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             properties={properties}
             sorting={sorting}
             onSortChange={setSorting}
-            onAddProperty={() => addProperty(boardId, 'New property', 'text')}
+            onAddProperty={() => attempt(() => addProperty(boardId, 'New property', 'text'), "Couldn't add the column")}
             onAddEntry={handleAddEntry}
             showFilters={showFilters}
             onToggleFilters={() => setShowFilters((prev) => !prev)}
@@ -395,13 +404,9 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                             variant="ghost"
                             size="icon"
                             className="opacity-0 transition-opacity group-hover:opacity-100"
-                            onClick={async () => {
+                            onClick={() => {
                                 if (confirm('Delete this row? This deletes every value in it too.')) {
-                                    try {
-                                        await deleteEntry(row.original.id, boardId);
-                                    } catch (error) {
-                                        alert(`Couldn't delete: ${error instanceof Error ? error.message : 'unknown error'}`);
-                                    }
+                                    attempt(() => deleteEntry(row.original.id, boardId), "Couldn't delete the row");
                                 }
                             }}
                         >
@@ -413,6 +418,11 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             </tbody>
         </table>
         </div>
+        {isGuest && (
+            <p className="mt-2 text-xs text-muted-foreground">
+                {entries.length} of {GUEST_LIMITS.rowsPerBoard} guest rows used
+            </p>
+        )}
         {/* Gets every entry, not the table's filtered rows, hiding rows
             with a filter shouldn't change someone's grade. */}
         <CourseGrades
