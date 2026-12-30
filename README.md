@@ -50,7 +50,13 @@ Since boards are dynamic there's no guaranteed `Course` column, so it looks for 
 
 ### The entry panel
 
-Clicking a board's "+" creates the row and opens a slide-over panel (shadcn's `Sheet`) showing every property for that entry stacked vertically, reusing the exact same cell input components the table uses. This is a lighter version of a "click a row to open it as its own page" pattern; a dedicated route per entry was the original plan but the panel gets the same effect with substantially less to build.
+Adding a row, from the toolbar or from the button that shows up when hovering just below the table, only adds a blank row, so several can be added in a row without anything opening. Clicks go into a queue that saves one row at a time, with placeholders for the ones still on their way, and it stops at the first refusal so a limit is only reported once.
+
+Clicking a blank row opens a slide-over panel (shadcn's `Sheet`) showing every property for that entry stacked vertically, reusing the exact same cell input components the table uses. New columns can be added from there too. Nothing is saved until the panel closes, so Cancel simply leaves the row blank, and saving writes every cell in one request. Once a row has something in it, it's edited right in the table instead. Blank rows ignore filters and stay at the bottom when sorting, so a new row never disappears.
+
+### The sample board
+
+Every new guest and new account starts on a "Sample Board" with a few columns, colored options and due dates counted from the day they sign up, in their own time zone. Google sign-ins get it in `auth/callback`, guests through `auth/sample-board`, since their session starts in the browser. It only happens within two minutes of signing up and when there are no boards yet, so deleting it is final. After that it's a board like any other: it counts towards the guest limits, and comes along when a guest moves into an account. If making it fails, the half-made board is removed and signing in carries on without it.
 
 ### Folders and tabs
 
@@ -78,6 +84,7 @@ src/
       guest-boards/page.tsx   : asks what to do with guest boards when the account already exists
     (public)/                 : home page (/about, also "/" when signed out), privacy policy, terms
     auth/callback/route.ts    : OAuth callback handler, also finishes turning a guest into an account
+    auth/sample-board/route.ts: gives a new guest their sample board
     auth/guest-transfer/route.ts: starts or cancels moving guest boards
     login/page.tsx            : Google sign-in and "Try as guest"
   components/
@@ -86,7 +93,9 @@ src/
     board-table.tsx           : TanStack Table wiring, columns, sorting, filtering, the table itself
     course-grades.tsx         : grade totals per course, shown under the table
     property-header.tsx       : per-column rename/retype, delete, select-option management
-    entry-panel.tsx           : slide-over showing one entry's properties vertically
+    add-row-button.tsx        : the button that shows up just below the table
+    entry-panel.tsx           : slide-over for filling in a blank row
+    new-column-form.tsx       : adds a column from inside the entry panel
     sidebar.tsx                : board list grouped by folder, collapse toggle, the "+" creation menu, sign-out
     folder-row.tsx            : per-folder rename + "..." menu (new board, delete)
     tabs-context.tsx          : the open-tabs Context, shared between the sidebar and the tab bar
@@ -102,7 +111,9 @@ src/
     limits.ts / guest-limits.ts: limit messages and the numbers in them
     guest-transfer.ts / google-auth.ts / turnstile.ts: moving guest boards, Google sign-in, the bot check
     queries/boards.ts         : read queries, getBoards, getFolders, getBoard (joins everything a board view needs)
+    sample-board.ts           : what's on the sample board, and who gets one
     course-grades.ts          : the math behind the grade totals
+    cell-fields.ts            : which typed column a value goes in, and whether a cell is empty
     due-date.ts               : days until a due date, and how urgent that is
     entry-status.ts           : works out whether a row is finished
     option-colors.ts          : the theme's six accent colors, used for select options
