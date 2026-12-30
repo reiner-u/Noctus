@@ -52,9 +52,10 @@ export const test = base.extend<{ app: NoctusApp; guest: NoctusApp }>({
         expect(errors, 'errors on the page').toEqual([]);
         expect(blocked, 'requests to real services').toEqual([]);
     },
-    // The same, already signed in as a new guest.
+    // The same, already signed in as a new guest without any boards.
     guest: async ({ app }, provide) => {
         await app.signInAsGuest();
+        await app.removeAllBoards();
         await provide(app);
     },
 });

@@ -17,6 +17,7 @@ export class NoctusApp {
     readonly entryPanel: Locator;
     // The popup for limits, and for a guest signing out.
     readonly popup: Locator;
+    // Without the placeholders for rows that are still being added.
     readonly rows: Locator;
     // What confirm() and alert() said. They're always accepted.
     readonly dialogs: string[] = [];
@@ -28,7 +29,7 @@ export class NoctusApp {
         this.main = page.locator('main');
         this.entryPanel = page.getByRole('dialog');
         this.popup = page.getByRole('alertdialog');
-        this.rows = this.main.locator('table').first().locator('tbody tr');
+        this.rows = this.main.locator('table').first().locator('tbody tr:not([aria-hidden])');
         page.on('dialog', (dialog) => {
             this.dialogs.push(dialog.message());
             return dialog.accept();
@@ -59,7 +60,7 @@ export class NoctusApp {
 
     // The answer to a change includes a fresh copy of the page, and Safari
     // counts it as an error when leaving cuts that off.
-    private async doneSaving() {
+    async doneSaving() {
         await expect.poll(() => this.saving.size, 'changes still being saved').toBe(0);
     }
 
@@ -84,14 +85,22 @@ export class NoctusApp {
     async signInAsGuest() {
         await this.goto('/login');
         await this.guestButton.click();
-        await this.waitForPath('/');
+        // The sample board.
+        await this.waitForPath(/^\/board\//);
     }
 
     async signInWithGoogle(email: string) {
         await this.goto('/login');
         await this.page.getByRole('button', { name: 'Login with Google' }).click();
         await this.pickGoogleAccount(email);
-        await this.waitForPath('/');
+        // A new account starts on its sample board.
+        await this.waitForPath(/^\/(board\/.+)?$/);
+    }
+
+    // For tests that count boards or rows, to start from nothing.
+    async removeAllBoards() {
+        await this.sql('delete from boards where owner_id = $1', [await this.userId()]);
+        await this.goto('/');
     }
 
     async pickGoogleAccount(email: string) {
@@ -136,9 +145,26 @@ export class NoctusApp {
         return this.main.getByRole('button', { name: 'Add entry' });
     }
 
-    async openNewEntry() {
+    // The one that shows up just below the table.
+    get addRowBelowButton() {
+        return this.main.getByRole('button', { name: 'Add row' });
+    }
+
+    async addBlankRow() {
+        const before = await this.rows.count();
         await this.addRowButton.click();
+        await expect(this.rows).toHaveCount(before + 1);
+    }
+
+    // Clicks a blank row, away from the inputs in it.
+    async openBlankRow(row: Locator) {
+        await row.locator('td').first().click();
         await expect(this.entryPanel).toBeVisible();
+    }
+
+    async openNewEntry() {
+        await this.addBlankRow();
+        await this.openBlankRow(this.rows.last());
     }
 
     // The input under a column's name in the entry panel.
@@ -184,7 +210,8 @@ export class NoctusApp {
     async savedNames() {
         const rows = await this.sql(
             `select c.value_text as name from cell_values c join entries e on e.id = c.entry_id
-             join boards b on b.id = e.board_id where b.owner_id = $1 order by e.sort_order`,
+             join properties p on p.id = c.property_id join boards b on b.id = e.board_id
+             where b.owner_id = $1 and p.name = 'Name' order by e.sort_order`,
             [await this.userId()]);
         return rows.map((row) => row.name);
     }

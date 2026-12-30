@@ -41,7 +41,7 @@ test('the 11th row is refused, and deleting one makes room', async ({ guest }) =
     await expect(guest.rows).toHaveCount(10);
 
     await guest.rows.first().hover();
-    await guest.rows.first().getByRole('button').last().click();
+    await guest.rows.first().getByRole('button', { name: 'Delete row' }).click();
     await expect(guest.rows).toHaveCount(9);
     await guest.addRow('Row 11');
     await expect(guest.rows).toHaveCount(10);
@@ -55,7 +55,7 @@ test('text over 1,000 characters is refused and stays in the panel', async ({ gu
     await guest.panelButton('Save').click();
     await expect(guest.popup).toContainText("That's too long for a guest account");
     await guest.popup.getByRole('button', { name: "I'll shorten it" }).click();
-    await expect(guest.entryPanel).toContainText("Some of this entry didn't save");
+    await expect(guest.entryPanel).toContainText("This entry didn't save");
     await expect(guest.panelField('Name')).toHaveValue('x'.repeat(1001));
 
     await guest.panelField('Name').fill('Short');

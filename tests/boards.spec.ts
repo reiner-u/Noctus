@@ -1,5 +1,11 @@
 import { test, expect } from './support/fixtures';
 
+test('a new board starts with three columns', async ({ guest }) => {
+    await guest.createBoard();
+    await guest.openBoard();
+    await expect(guest.main.locator('thead th')).toHaveText(['Name', 'Category', 'Notes']);
+});
+
 test('renaming a board and adding a description', async ({ guest, page }) => {
     await guest.createBoard();
     await guest.openBoard();
@@ -35,7 +41,7 @@ test('adding a column, and changing its type erases what was in it', async ({ gu
     await guest.addRow('Lab report');
     await guest.main.getByRole('button', { name: 'Add property' }).click();
     const headers = guest.main.locator('thead th');
-    await expect(headers).toHaveText(['Name', 'New property']);
+    await expect(headers).toHaveText(['Name', 'Category', 'Notes', 'New property']);
 
     await headers.first().getByText('Name').click();
     await headers.first().locator('select').selectOption('number');
@@ -51,13 +57,17 @@ test('filtering and sorting rows', async ({ guest, page }) => {
     await guest.createBoard();
     await guest.openBoard();
     for (const name of ['Banana', 'Cherry', 'Apple']) await guest.addRow(name);
-    const names = () => guest.rows.locator('input').evaluateAll((inputs: HTMLInputElement[]) => inputs.map((input) => input.value));
+    const names = async () => Promise.all((await guest.rows.all()).map((_, i) => guest.cell(i).inputValue()));
 
     await guest.main.getByRole('combobox').first().selectOption({ label: 'Name (ascending)' });
     await expect.poll(names).toEqual(['Apple', 'Banana', 'Cherry']);
     await guest.main.getByRole('button', { name: 'Toggle filters' }).click();
-    await page.getByPlaceholder('Filter...').fill('an');
+    await page.getByPlaceholder('Filter...').first().fill('an');
     await expect.poll(names).toEqual(['Banana']);
+
+    // A new row shows up at the bottom, whatever the filter and sorting.
+    await guest.addBlankRow();
+    await expect.poll(names).toEqual(['Banana', '']);
 });
 
 test('the Master Schedule template: options, due dates and Done', async ({ guest, page }) => {

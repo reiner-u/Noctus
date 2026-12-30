@@ -5,12 +5,12 @@ test('a guest gets in after the bot check and stays in after a refresh', async (
     await app.goto('/login');
     await expect(page.getByText('Up to 5 boards, with 10 rows each')).toBeVisible();
     await app.guestButton.click();
-    await app.waitForPath('/');
+    await app.waitForPath(/^\/board\//);
     await expect(app.sidebar).toContainText('Guest');
-    await expect(app.sidebar).toContainText('0 of 5 guest boards used');
+    await expect(app.sidebar).toContainText('1 of 5 guest boards used');
 
     await app.refresh();
-    await expect(app.sidebar).toContainText('0 of 5 guest boards used');
+    await expect(app.sidebar).toContainText('1 of 5 guest boards used');
 });
 
 test('double-clicking the guest button starts one guest', async ({ app, page }) => {
@@ -20,7 +20,7 @@ test('double-clicking the guest button starts one guest', async ({ app, page }) 
     });
     await app.goto('/login');
     await app.guestButton.dblclick();
-    await app.waitForPath('/');
+    await app.waitForPath(/^\/board\//);
     expect(signUps).toBe(1);
 });
 

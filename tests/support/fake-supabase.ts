@@ -13,6 +13,7 @@ interface User {
     id: string;
     email: string | null;
     is_anonymous: boolean;
+    created_at: string;
 }
 
 const db = await createDatabase();
@@ -43,7 +44,7 @@ function redirect(res: ServerResponse, to: string) {
 }
 
 async function findUser(column: 'id' | 'email', value: string) {
-    const { rows } = await db.query<User>(`select id, email, is_anonymous from auth.users where ${column} = $1`, [value]);
+    const { rows } = await db.query<User>(`select id, email, is_anonymous, created_at from auth.users where ${column} = $1`, [value]);
     return rows[0];
 }
 
@@ -122,7 +123,7 @@ async function handleAuth(req: IncomingMessage, res: ServerResponse, url: URL, b
                 return sendAuthError(res, 400, 'captcha_failed');
             }
             try {
-                const { rows } = await db.query<User>('insert into auth.users (is_anonymous) values (true) returning id, email, is_anonymous');
+                const { rows } = await db.query<User>('insert into auth.users (is_anonymous) values (true) returning id, email, is_anonymous, created_at');
                 return send(res, 200, session(rows[0]));
             } catch {
                 return sendAuthError(res, 500, 'unexpected_failure');
