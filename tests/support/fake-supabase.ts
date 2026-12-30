@@ -168,11 +168,14 @@ function readFilters(params: URLSearchParams) {
     const values: unknown[] = [];
     const conditions: string[] = [];
     let order = '';
+    let page = '';
     for (const [key, value] of params) {
         if (['select', 'columns', 'on_conflict'].includes(key)) continue;
         if (key === 'order') {
-            const [column, direction] = value.split('.');
-            order = ` order by ${safeName(column)} ${direction === 'desc' ? 'desc' : 'asc'}`;
+            const columns = value.split(',').map((part) => part.split('.'));
+            order = ` order by ${columns.map(([column, direction]) => `${safeName(column)} ${direction === 'desc' ? 'desc' : 'asc'}`)}`;
+        } else if (key === 'limit' || key === 'offset') {
+            page += ` ${key} ${Number(value)}`;
         } else if (value.startsWith('eq.')) {
             values.push(value.slice(3));
             conditions.push(`${safeName(key)}::text = $${values.length}`);
@@ -183,16 +186,17 @@ function readFilters(params: URLSearchParams) {
             throw new Error(`The fake Supabase doesn't know the filter ${key}=${value}`);
         }
     }
-    return { values, where: conditions.length ? ` where ${conditions.join(' and ')}` : '', order };
+    return { values, where: conditions.length ? ` where ${conditions.join(' and ')}` : '', order, page };
 }
 
 async function runTableRequest(tx: Transaction, method: string, table: string, params: URLSearchParams, body: string) {
     const target = `public.${safeName(table)}`;
-    const { values, where, order } = readFilters(params);
+    const { values, where, order, page } = readFilters(params);
     let sql: string;
 
     if (method === 'GET') {
-        sql = `select * from ${target}${where}${order}`;
+        // Never more than 1,000 rows at once, like the real one.
+        sql = `select * from (select * from ${target}${where}${order}${page}) page limit 1000`;
     } else if (method === 'DELETE') {
         sql = `delete from ${target}${where} returning *`;
     } else {

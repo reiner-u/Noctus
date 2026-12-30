@@ -1,5 +1,26 @@
 import { createClient } from '@/lib/supabase/server';
-import type { Board, Folder, BoardView } from '@/lib/types';
+import type { Board, BoardEntry, CellValue, Folder, BoardView } from '@/lib/types';
+
+// Supabase answers with at most 1,000 rows at a time, without saying that
+// there were more.
+const PAGE_SIZE = 1000;
+// Every id ends up in the address of the request, which can only get so long.
+const IDS_PER_REQUEST = 100;
+
+type Page<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+
+async function fetchAll<T>(what: string, getPage: (from: number, to: number) => Page<T>): Promise<T[]> {
+    const all: T[] = [];
+    while (true) {
+        const { data, error } = await getPage(all.length, all.length + PAGE_SIZE - 1);
+        if (error || !data) {
+            console.error(`Error fetching ${what}:`, error?.message);
+            throw new Error(`Failed to fetch ${what}`);
+        }
+        all.push(...data);
+        if (data.length < PAGE_SIZE) return all;
+    }
+}
 
 export async function getBoards(): Promise<Board[]> {
     const supabase = await createClient();
@@ -74,25 +95,27 @@ export async function getBoard(boardId: string) {
         console.error('Error fetching property options:', propertyOptionsError.message);
         throw new Error('Failed to fetch property options');
     }
-    const { data: entries, error: entriesError } = await supabase
+    // The second order is for rows that share a sort_order. Without it they
+    // could switch places between two pages.
+    const entries = await fetchAll<BoardEntry>('entries', (from, to) => supabase
         .from('entries')
         .select('*')
         .eq('board_id', boardId)
-        .order('sort_order', { ascending: true });
+        .order('sort_order', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to));
 
-    if (entriesError) {
-        console.error('Error fetching entries:', entriesError.message);
-        throw new Error('Failed to fetch entries');
-    }
-    const { data: cellValues, error: cellValuesError } = await supabase
-        .from('cell_values')
-        .select('*')
-        .in('entry_id', entries.map((e) => e.id));
-
-    if (cellValuesError) {
-        console.error('Error fetching cell values:', cellValuesError.message);
-        throw new Error('Failed to fetch cell values');
-    }
+    const entryIds = entries.map((e) => e.id);
+    const idGroups = Array.from({ length: Math.ceil(entryIds.length / IDS_PER_REQUEST) }, (_, index) =>
+        entryIds.slice(index * IDS_PER_REQUEST, (index + 1) * IDS_PER_REQUEST));
+    const cellValues = (await Promise.all(idGroups.map((ids) =>
+        fetchAll<CellValue>('cell values', (from, to) => supabase
+            .from('cell_values')
+            .select('*')
+            .in('entry_id', ids)
+            .order('id', { ascending: true })
+            .range(from, to))
+    ))).flat();
 
     return { board, properties, propertyOptions, entries, cellValues } as BoardView;
 }
