@@ -9,7 +9,8 @@ export default defineConfig({
     forbidOnly: isCI,
     // A test that only passes the second time is reported as flaky.
     retries: isCI ? 1 : 0,
-    timeout: 45_000,
+    // GitHub's computers are several times slower.
+    timeout: isCI ? 90_000 : 45_000,
     expect: { timeout: 10_000 },
     reporter: isCI ? [['github'], ['list'], ['html', { open: 'never' }]] : [['list'], ['html', { open: 'never' }]],
     globalSetup: './tests/support/check-build.ts',

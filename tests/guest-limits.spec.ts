@@ -29,8 +29,14 @@ test('the 6th board is refused, and deleting one makes room', async ({ guest, pa
 
 test('the 11th row is refused, and deleting one makes room', async ({ guest }) => {
     await guest.createBoard();
+    // Nine rows straight into the database, clicking through all of them takes
+    // too long on GitHub.
+    await guest.sql(
+        `insert into entries (board_id, sort_order) select b.id, n from boards b, generate_series(1, 9) n where b.owner_id = $1`,
+        [await guest.userId()]);
     await guest.openBoard();
-    for (let i = 1; i <= 10; i++) await guest.addRow(`Row ${i}`);
+    await expect(guest.rows).toHaveCount(9);
+    await guest.addRow('Row 10');
     await expect(guest.main).toContainText('10 of 10 guest rows used');
 
     await guest.addRowButton.click();
