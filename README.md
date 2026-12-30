@@ -54,6 +54,16 @@ Adding a row, from the toolbar or from the button that shows up when hovering ju
 
 Clicking a blank row opens a slide-over panel (shadcn's `Sheet`) showing every property for that entry stacked vertically, reusing the exact same cell input components the table uses. New columns can be added from there too. Nothing is saved until the panel closes, so Cancel simply leaves the row blank, and saving writes every cell in one request. Once a row has something in it, it's edited right in the table instead. Blank rows ignore filters and stay at the bottom when sorting, so a new row never disappears.
 
+### Copy, cut, paste and duplicate
+
+Rows are selected with the boxes on the left (shift picks a range), then copied, cut or deleted with the toolbar or the keyboard. The clipboard gets the rows twice, as tab-separated text for spreadsheets and as an HTML table for Notion, Word and Docs. Neither can carry column types, option colors or which rows were cut, so those wait in `localStorage` next to the copied text, and are used when what's being pasted is still that same text.
+
+Pasting goes the same way whatever the source: read it as a table, match its columns to the board's by name, convert each value to the column's type, and add the rows at the end. It never overwrites anything. When a column has no match or a value doesn't fit, a popup says so before anything is saved. Cut rows are only deleted after the paste has worked, and changing one in between turns the cut into a copy, so an edit can't get lost.
+
+Duplicating a board copies its columns and options, with or without the rows. Supabase's API has no transactions across tables, so both this and pasting make their ids up front and remove what they added when a later step is refused.
+
+Two older problems came up while building this. Supabase returns at most 1,000 rows per request without saying so, which would have hidden cells on a big pasted table, so `getBoard` now reads in pages. And table rows were identified by position, so after deleting an edited row, the next one showed its text.
+
 ### The sample board
 
 Every new guest and new account starts on a "Sample Board" with a few columns, colored options and due dates counted from the day they sign up, in their own time zone. Google sign-ins get it in `auth/callback`, guests through `auth/sample-board`, since their session starts in the browser. It only happens within two minutes of signing up and when there are no boards yet, so deleting it is final. After that it's a board like any other: it counts towards the guest limits, and comes along when a guest moves into an account. If making it fails, the half-made board is removed and signing in carries on without it.
@@ -89,11 +99,15 @@ src/
     login/page.tsx            : Google sign-in and "Try as guest"
   components/
     board-header.tsx          : editable title + description, click-in-place, autosave on blur
-    board-toolbar.tsx         : filter toggle, sort dropdown, add property, add entry, delete board
+    board-toolbar.tsx         : filter toggle, sort dropdown, add property, add entry, paste, duplicate the board, delete selected rows
     board-table.tsx           : TanStack Table wiring, columns, sorting, filtering, the table itself
     course-grades.tsx         : grade totals per course, shown under the table
     property-header.tsx       : per-column rename/retype, delete, select-option management
     add-row-button.tsx        : the button that shows up just below the table
+    use-row-clipboard.ts      : copying, cutting and pasting rows and cells, by keyboard and by button
+    paste-dialog.tsx          : asks about columns and values that don't fit before pasting
+    select-box.tsx: the box to select a row with
+    duplicate-board-items.tsx : the two ways to duplicate a board, for both menus
     entry-panel.tsx           : slide-over for filling in a blank row
     new-column-form.tsx       : adds a column from inside the entry panel
     sidebar.tsx                : board list grouped by folder, collapse toggle, the "+" creation menu, sign-out
@@ -114,6 +128,8 @@ src/
     sample-board.ts           : what's on the sample board, and who gets one
     course-grades.ts          : the math behind the grade totals
     cell-fields.ts            : which typed column a value goes in, and whether a cell is empty
+    cell-text.ts              : cells as text and back, for everything that's copied or pasted
+    clipboard-table.ts        : tables on the clipboard, and which column goes where
     due-date.ts               : days until a due date, and how urgent that is
     entry-status.ts           : works out whether a row is finished
     option-colors.ts          : the theme's six accent colors, used for select options
@@ -177,7 +193,7 @@ The `alert()`-triggers-blur bug (above) was a good reminder that browser-native 
 
 ## Known limitations / What's next
 
-- No undo, copy/paste, cut/paste, or move, for cells, rows, or whole boards. Deletes cascade at the database level, so a real undo would need to capture cascaded child data (a property's options and every cell value under it) before it's gone, not just after, this is a meaningfully bigger feature than it first looks like.
+- No undo for cells, rows, or whole boards. Deletes cascade at the database level, so a real undo would need to capture cascaded child data (a property's options and every cell value under it) before it's gone, not just after, this is a meaningfully bigger feature than it first looks like.
 - "Board" vs. "page" terminology is still an open, undecided naming question, worth settling deliberately rather than assuming which one it should be.
 - A native iOS app is planned as a fully separate future project, not a web port, specifically to get push notifications, which the web app can't do.
 - A generalized block-editor page type (a page that could be a table, or a doc, or something else) is deliberately deferred.
