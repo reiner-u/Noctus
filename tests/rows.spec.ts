@@ -30,7 +30,11 @@ test('the button below the table shows on hover, and is as wide as the table', a
 });
 
 test('adding more rows than fit says so once', async ({ guest }) => {
-    for (let i = 0; i < 14; i++) await guest.addRowBelowButton.click({ force: true, noWaitAfter: true }).catch(() => {});
+    // All at once. On a slow computer the popup would open in between, and
+    // the button can't be reached behind it.
+    await guest.addRowBelowButton.evaluate((button: HTMLElement) => {
+        for (let i = 0; i < 14; i++) button.click();
+    });
     await expect(guest.popup).toContainText('This board has all 10 guest rows');
     await guest.popup.getByRole('button', { name: "I'll remove some" }).click();
     await expect(guest.popup).toBeHidden();
