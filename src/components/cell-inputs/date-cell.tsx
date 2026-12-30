@@ -1,5 +1,6 @@
 'use client'
 
+import { useSyncExternalStore } from 'react';
 import { daysUntil, getUrgency, type Urgency } from '@/lib/due-date';
 
 const URGENCY_CLASSES: Record<Urgency, string> = {
@@ -7,6 +8,8 @@ const URGENCY_CLASSES: Record<Urgency, string> = {
     soon: 'text-accent-gold',
     later: 'text-accent-green',
 };
+
+const neverChanges = () => () => {};
 
 export function DateCell({
     value,
@@ -28,7 +31,11 @@ export function DateCell({
         }
     }
 
-    const days = value ? daysUntil(value) : null;
+    // The server doesn't know what day it is for the person looking, so the
+    // countdown waits for the browser. Rendering it in both places would give
+    // two different texts around midnight, which React reports as an error.
+    const isInBrowser = useSyncExternalStore(neverChanges, () => true, () => false);
+    const days = value && isInBrowser ? daysUntil(value) : null;
 
     return (
         <div className="flex items-center gap-2">
