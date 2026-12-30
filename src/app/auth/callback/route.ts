@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { TRANSFER_COOKIE, claimGuestTransfer } from "@/lib/guest-transfer";
+import { createSampleBoard } from "@/lib/sample-board";
 
 export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
@@ -43,5 +44,7 @@ export async function GET(request: Request) {
         const moved = await claimGuestTransfer(supabase, token);
         return goTo(moved === null ? "/guest-boards" : `/?moved=${moved}`);
     }
-    return goTo("/");
+
+    const sampleBoardId = data.user && (await createSampleBoard(supabase, data.user, request.headers));
+    return goTo(sampleBoardId ? `/board/${sampleBoardId}` : "/");
 }

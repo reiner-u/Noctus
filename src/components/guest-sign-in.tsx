@@ -25,6 +25,18 @@ function guestErrorMessage(code: string | undefined) {
     }
 }
 
+// A new guest starts on their sample board. Without one, home works too.
+async function getFirstPage(): Promise<string> {
+    try {
+        const response = await fetch('/auth/sample-board', { method: 'POST' });
+        const { boardId } = await response.json();
+        return boardId ? `/board/${boardId}` : '/';
+    } catch (error) {
+        console.error('Error getting the sample board:', error);
+        return '/';
+    }
+}
+
 export function GuestSignIn() {
     const { resolvedTheme } = useTheme();
     const checkRef = useRef<HTMLDivElement>(null);
@@ -73,7 +85,7 @@ export function GuestSignIn() {
             return;
         }
 
-        window.location.replace('/');
+        window.location.replace(await getFirstPage());
     }
 
     return (
