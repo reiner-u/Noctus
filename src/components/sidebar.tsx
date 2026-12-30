@@ -15,6 +15,7 @@ import {
     DropdownMenuTrigger,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuSeparator,
     DropdownMenuSub,
     DropdownMenuSubTrigger,
     DropdownMenuSubContent,
@@ -79,6 +80,11 @@ export function Sidebar({
                                         {folder.name}
                                     </DropdownMenuItem>
                                 ))}
+                                {folders.length > 0 && <DropdownMenuSeparator />}
+                                <DropdownMenuItem onClick={() => attempt(() => createFolder('New folder', board.id), "Couldn't create the folder")}>
+                                    <Plus />
+                                    Create new folder
+                                </DropdownMenuItem>
                             </DropdownMenuSubContent>
                         </DropdownMenuSub>
                         {board.folder_id && (

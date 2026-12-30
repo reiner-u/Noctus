@@ -125,7 +125,7 @@ test('folders hold boards, and deleting one keeps them', async ({ guest, page })
     await guest.boardLinks().hover();
     await guest.sidebar.getByRole('button', { name: 'Board options' }).click();
     await page.getByRole('menuitem', { name: 'Add to folder' }).press('ArrowRight');
-    await page.getByRole('menuitem', { name: 'New folder' }).click();
+    await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
     const id = await guest.userId();
     const inFolder = () => guest.sql('select title from boards where owner_id = $1 and folder_id is not null', [id]);
     await expect.poll(inFolder).toHaveLength(1);
@@ -135,6 +135,31 @@ test('folders hold boards, and deleting one keeps them', async ({ guest, page })
     await page.getByRole('menuitem', { name: 'Delete folder' }).click();
     await expect(folder).toBeHidden();
     await expect(guest.boardLinks()).toHaveCount(1);
+});
+
+test('a board can go into a folder made from its own menu', async ({ guest, page }) => {
+    await guest.createBoard();
+    const createFolderFromMenu = async () => {
+        await guest.boardLinks().hover();
+        await guest.sidebar.getByRole('button', { name: 'Board options' }).click();
+        await page.getByRole('menuitem', { name: 'Add to folder' }).press('ArrowRight');
+        await page.getByRole('menuitem', { name: 'Create new folder' }).click();
+    };
+    const folders = async () => guest.sql(
+        `select f.name, count(b.id)::int as boards from folders f left join boards b on b.folder_id = f.id
+         where f.owner_id = $1 group by f.id`, [await guest.userId()]);
+
+    // When the board can't be moved, no empty folder stays behind.
+    await guest.setBehavior({ failing: 'boards' });
+    await createFolderFromMenu();
+    await expect.poll(() => guest.dialogs).toEqual(["Couldn't create the folder. Please try again."]);
+    expect(await folders()).toEqual([]);
+
+    await guest.setBehavior({});
+    await createFolderFromMenu();
+    await expect(guest.sidebar.getByText('New folder')).toBeVisible();
+    await expect(guest.boardLinks()).toHaveCount(1);
+    expect(await folders()).toEqual([{ name: 'New folder', boards: 1 }]);
 });
 
 test('tabs survive a refresh, and deleting the open board goes home', async ({ guest }) => {

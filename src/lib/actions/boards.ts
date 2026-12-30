@@ -117,7 +117,8 @@ export async function createMasterScheduleTemplate(folderId: string | null = nul
     revalidatePath('/', 'layout');
 }
 
-export async function createFolder(name: string) {
+// `boardId` puts that board in the new folder right away.
+export async function createFolder(name: string, boardId: string | null = null) {
     const supabase = await createClient();
 
     const { data } = await supabase.auth.getClaims();
@@ -134,13 +135,26 @@ export async function createFolder(name: string) {
         ? Math.max(...existingFolders.map((f) => f.sort_order)) + 1
         : 0;
 
-    const { error: insertError } = await supabase.from('folders').insert({
-        name,
-        owner_id: userId,
-        sort_order,
-    });
+    const { data: folder, error: insertError } = await supabase
+        .from('folders')
+        .insert({
+            name,
+            owner_id: userId,
+            sort_order,
+        })
+        .select('id')
+        .single();
     if (insertError) {
         return limitedOrThrow('Failed to create folder', insertError);
+    }
+
+    if (boardId) {
+        const { error: moveError } = await supabase.from('boards').update({ folder_id: folder.id }).eq('id', boardId);
+        if (moveError) {
+            // Otherwise trying again would leave an empty folder behind.
+            await supabase.from('folders').delete().eq('id', folder.id);
+            return limitedOrThrow('Failed to move board', moveError);
+        }
     }
 
     revalidatePath('/', 'layout');

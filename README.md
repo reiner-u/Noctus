@@ -60,7 +60,7 @@ Every new guest and new account starts on a "Sample Board" with a few columns, c
 
 ### Folders and tabs
 
-Boards can be grouped into folders (one flat level) from a "..." menu on each board row, the same menu also handles moving a board between folders and deleting it. Multiple boards can be open as tabs at once, tracked in a hand-built React Context, the first one in this codebase, everything else that needed shared state so far had a single obvious parent to hold it in, but the sidebar (which opens tabs) and the tab bar (which displays and closes them) aren't parent and child of each other, so plain props couldn't do it. Open tabs persist in `localStorage` across a refresh, read once on mount and written back on every change, with a ref guarding the very first render so the write-effect doesn't fire before the read-effect has actually loaded anything and clobber it.
+Boards can be grouped into folders (one flat level) from a "..." menu on each board row, the same menu also handles moving a board between folders, or into a new one, and deleting it. Multiple boards can be open as tabs at once, tracked in a hand-built React Context, the first one in this codebase, everything else that needed shared state so far had a single obvious parent to hold it in, but the sidebar (which opens tabs) and the tab bar (which displays and closes them) aren't parent and child of each other, so plain props couldn't do it. Open tabs persist in `localStorage` across a refresh, read once on mount and written back on every change, with a ref guarding the very first render so the write-effect doesn't fire before the read-effect has actually loaded anything and clobber it.
 
 ### Popup menus and the Master Schedule template
 
