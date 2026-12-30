@@ -23,9 +23,9 @@ import { SelectCell } from '@/components/cell-inputs/select-cell';
 import { GradeCell } from '@/components/cell-inputs/grade-cell';
 import { hasCellData } from '@/lib/cell-fields';
 import { isEntryDone } from '@/lib/entry-status';
-import { addEntry, addProperty, updateCellValue, deleteEntry } from '@/lib/actions/boards';
+import { addEntry, addProperty, updateCellValue, deleteEntries } from '@/lib/actions/boards';
 import { Button } from '@/components/ui/button';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { AddRowButton } from '@/components/add-row-button';
 import { PropertyHeader } from '@/components/property-header';
 import { EntryPanel } from '@/components/entry-panel';
@@ -33,6 +33,9 @@ import { BoardToolbar } from '@/components/board-toolbar';
 import { useLimits } from '@/components/limits-context';
 import { GUEST_LIMITS } from '@/lib/guest-limits';
 import { CourseGrades } from '@/components/course-grades';
+import { SelectBox } from '@/components/select-box';
+import { PasteDialog } from '@/components/paste-dialog';
+import { useRowClipboard } from '@/components/use-row-clipboard';
 
 interface BoardTableProps {
     boardId: string;
@@ -91,6 +94,11 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
         startTransition(() => setExpectedRows(0));
     }
 
+    // Rows picked with the boxes on the left, to copy or cut them.
+    const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+    // Where a selection with shift starts.
+    const lastSelectedId = useRef<string | null>(null);
+
     // Every row with something in it. The others are blank: they open in the
     // entry panel, while these are edited right in the table.
     const filledEntryIds = useMemo(
@@ -118,7 +126,10 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
         return <PropertyHeader property={prop} boardId={boardId} cellValues={cellValues} propertyOptions={propertyOptions} />;
     }, []);
 
+    const keepCutRowRef = useRef<(entryId: string) => void>(() => {});
+
     const saveCell = useCallback((...args: Parameters<typeof updateCellValue>) => {
+        keepCutRowRef.current(args[1]);
         attempt(() => updateCellValue(...args), "Couldn't save that change");
     }, [attempt]);
 
@@ -302,6 +313,9 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
     const table = useReactTable({
         data,
         columns,
+        // The default is a row's position. When a row above it goes away or moves,
+        // its inputs would then keep showing what was typed in another row.
+        getRowId: (entry) => entry.id,
         getCoreRowModel: getCoreRowModel(),
         getSortedRowModel: getSortedRowModel(),
         getFilteredRowModel: getFilteredRowModel(),
@@ -320,16 +334,61 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
         ...sortedRows.filter((row) => !filledEntryIds.has(row.original.id)),
     ];
 
+    // Goes by what's on screen, so a row hidden by a filter is never copied or
+    // cut without anyone noticing.
+    const rowIds: string[] = rows.map((row) => row.original.id);
+    const selectedRowIds = rowIds.filter((id) => selectedIds.has(id));
+
+    function handleSelectRow(entryId: string, isRange: boolean) {
+        const start = isRange && lastSelectedId.current ? rowIds.indexOf(lastSelectedId.current) : -1;
+        const end = rowIds.indexOf(entryId);
+        const newIds = new Set(selectedRowIds);
+        if (start !== -1) {
+            rowIds.slice(Math.min(start, end), Math.max(start, end) + 1).forEach((id) => newIds.add(id));
+        } else if (!newIds.delete(entryId)) {
+            newIds.add(entryId);
+        }
+        lastSelectedId.current = entryId;
+        setSelectedIds(newIds);
+    }
+
+    const clipboard = useRowClipboard({
+        boardId,
+        boardTitle,
+        properties,
+        propertyOptions,
+        cellValues,
+        selectedIds: selectedRowIds,
+        onClearSelection: () => setSelectedIds(new Set()),
+        onExpectRows: (count) => setExpectedRows(count && entries.length + count),
+    });
+    keepCutRowRef.current = clipboard.keepCutRow;
+
+    function handleDeleteRows() {
+        const message = selectedRowIds.length === 1
+            ? 'Delete this row? This deletes every value in it too.'
+            : `Delete these ${selectedRowIds.length} rows? This deletes every value in them too.`;
+        if (!confirm(message)) return;
+        // If they were cut, there's nothing left to move, only to paste again.
+        selectedRowIds.forEach(clipboard.keepCutRow);
+        attempt(() => deleteEntries(selectedRowIds, boardId), "Couldn't delete the rows");
+    }
+
     return ( 
         <>
         <BoardToolbar
             boardId={boardId}
-            boardTitle={boardTitle}
             properties={properties}
             sorting={sorting}
             onSortChange={setSorting}
             onAddProperty={() => attempt(() => addProperty(boardId, 'New property', 'text'), "Couldn't add the column")}
             onAddEntry={handleAddEntry}
+            onPaste={clipboard.pasteWithoutKeyboard}
+            selectedCount={selectedRowIds.length}
+            onCopyRows={() => clipboard.copyRows(false)}
+            onCutRows={() => clipboard.copyRows(true)}
+            onDeleteRows={handleDeleteRows}
+            onClearSelection={() => setSelectedIds(new Set())}
             showFilters={showFilters}
             onToggleFilters={() => setShowFilters((prev) => !prev)}
         />
@@ -338,13 +397,24 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             <thead>
             {table.getHeaderGroups().map((headerGroup) => (
                 <Fragment key={headerGroup.id}>
-                <tr className="bg-muted/50">
+                <tr className="group bg-muted/50">
+                <td className="w-0 border-b pl-1">
+                    {rows.length > 0 && (
+                        <SelectBox
+                            label="Select all rows"
+                            checked={selectedRowIds.length === rows.length || (selectedRowIds.length > 0 && 'mixed')}
+                            isShown={selectedRowIds.length > 0}
+                            onClick={() => setSelectedIds(new Set(selectedRowIds.length === rows.length ? [] : rowIds))}
+                        />
+                    )}
+                </td>
                 {headerGroup.headers.map((header) => (
                     <th key={header.id} className="border-b border-r px-4 py-2 text-left font-semibold">{flexRender(header.column.columnDef.header, header.getContext())}</th>
                 ))}
                 </tr>
                 {showFilters && (
                 <tr className="bg-muted/50">
+                <td className="border-b" />
                 {headerGroup.headers.map((header) => {
                     const type = (header.column.columnDef.meta as any)?.type;
                     const filterValue = header.column.getFilterValue();
@@ -448,8 +518,12 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                     // typed in before ignores a new defaultValue.
                     <tr
                         key={isBlank ? `${row.id}-blank` : row.id}
-                        className={`group transition-colors hover:bg-accent/40 ${isBlank ? 'cursor-pointer' : ''}`}
-                        onClick={isBlank ? () => setOpenEntryId(entryId) : undefined}
+                        data-entry-id={entryId}
+                        className={`group transition-colors hover:bg-accent/40 ${isBlank ? 'cursor-pointer' : ''} ${selectedIds.has(entryId) ? 'bg-accent/60' : ''} ${clipboard.cutIds.has(entryId) ? 'opacity-50' : ''}`}
+                        onClick={isBlank ? () => {
+                            clipboard.keepCutRow(entryId);
+                            setOpenEntryId(entryId);
+                        } : undefined}
                         onFocus={isBlank ? undefined : () => setActiveEntryId(entryId)}
                         onBlur={(e) => {
                             // Still in this row, or in the list of one of its
@@ -460,14 +534,26 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                             setActiveEntryId((active) => (active === entryId ? null : active));
                         }}
                     >
+                    <td className="w-0 border-b pl-1">
+                        <SelectBox
+                            label="Select row"
+                            checked={selectedIds.has(entryId)}
+                            isShown={selectedRowIds.length > 0}
+                            onClick={(e) => {
+                                // Not a click on the row, which would open it.
+                                e.stopPropagation();
+                                handleSelectRow(entryId, e.shiftKey);
+                            }}
+                        />
+                    </td>
                     {row.getVisibleCells().map((cell) => (
-                        <td key={cell.id} className="border-b border-r px-4 py-2">
+                        <td key={cell.id} data-property-id={cell.column.id} className="border-b border-r px-4 py-2">
                             {/* A click on a blank row should open the panel
                                 and not land in one of its inputs. */}
                             <div inert={isBlank}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</div>
                         </td>
                     ))}
-                    <td className="border-b px-2 py-2">
+                    <td className="w-0 border-b">
                         <div className="flex justify-end">
                         {isBlank && (
                             // The whole row does the same for a mouse, this
@@ -481,21 +567,6 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                                 <Pencil />
                             </Button>
                         )}
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Delete row"
-                            className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                            onClick={(e) => {
-                                // Not a click on the row, which would open it.
-                                e.stopPropagation();
-                                if (confirm('Delete this row? This deletes every value in it too.')) {
-                                    attempt(() => deleteEntry(entryId, boardId), "Couldn't delete the row");
-                                }
-                            }}
-                        >
-                            <Trash2 />
-                        </Button>
                         </div>
                     </td>
                     </tr>
@@ -503,7 +574,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                 })}
                 {Array.from({ length: placeholderCount }, (_, index) => (
                     <tr key={`placeholder-${index}`} aria-hidden>
-                        <td colSpan={properties.length + 1} className="border-b px-4 py-2">
+                        <td colSpan={properties.length + 2} className="border-b px-4 py-2">
                             <div className="h-8 animate-pulse rounded bg-muted" />
                         </td>
                     </tr>
@@ -532,5 +603,24 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             propertyOptions={propertyOptions}
             onClose={() => setOpenEntryId(null)}
         />
+        {/* The box around it keeps the hidden version at the bottom of the
+            window, and not below the table where it makes the page longer. */}
+        <div className="pointer-events-none fixed inset-x-0 bottom-6 z-40 flex justify-center px-4">
+            {/* Always there, screen readers only announce changes to it. */}
+            <p
+                role="status"
+                className={clipboard.notice ? 'rounded-lg border bg-popover px-4 py-2 text-sm text-popover-foreground shadow-lg' : 'sr-only'}
+            >
+                {clipboard.notice}
+            </p>
+        </div>
+        {clipboard.pending && (
+            <PasteDialog
+                paste={clipboard.pending}
+                properties={properties}
+                onPaste={clipboard.savePaste}
+                onCancel={clipboard.cancelPaste}
+            />
+        )}
         </>
     );}

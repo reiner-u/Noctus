@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {createClient} from '@/lib/supabase/client';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { dropGuestTransfer } from '@/lib/google-auth';
+import { forgetCopy } from '@/lib/clipboard-table';
 import { GUEST_LIMITS } from '@/lib/guest-limits';
 import { CreateAccountButton } from '@/components/create-account-button';
 import { Button } from '@/components/ui/button';
@@ -45,6 +46,8 @@ export function SidebarFooter({ user, boardCount }: { user: any; boardCount: num
         if (error) {
             console.error('Error during sign out:', error.message);
         } else {
+            // Copied rows shouldn't stay behind for the next person here.
+            forgetCopy();
             console.log('Signed out successfully');
             window.location.href = `${window.location.origin}/login`;
         }

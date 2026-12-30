@@ -6,8 +6,38 @@ import type { PropertyType } from '@/lib/types';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { nextOptionColor } from '@/lib/option-colors';
+import { getBoard } from '@/lib/queries/boards';
 import { limitedOrThrow } from '@/lib/limits';
-import { toCellFields, type CellFields, type CellInput } from '@/lib/cell-fields';
+import { hasCellData, toCellFields, type CellFields, type CellInput } from '@/lib/cell-fields';
+import { parseCell } from '@/lib/cell-text';
+import { isSameName, type CutRows, type PasteColumn } from '@/lib/clipboard-table';
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+// How many cells go in one request, and how many ids in the address of one.
+const CELLS_PER_REQUEST = 500;
+const IDS_PER_REQUEST = 100;
+
+function inGroups<T>(items: T[], size: number): T[][] {
+    return Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
+}
+
+// Adds rows to a table, and does nothing when there aren't any.
+async function insertAll(supabase: Supabase, table: string, rows: object[]) {
+    for (const group of inGroups(rows, CELLS_PER_REQUEST)) {
+        const { error } = await supabase.from(table).insert(group);
+        if (error) return error;
+    }
+    return null;
+}
+
+async function deleteAll(supabase: Supabase, table: string, ids: string[]) {
+    for (const group of inGroups(ids, IDS_PER_REQUEST)) {
+        const { error } = await supabase.from(table).delete().in('id', group);
+        if (error) return error;
+    }
+    return null;
+}
 
 // What a new board starts with, all of the same type a new column gets.
 const DEFAULT_COLUMNS = ['Name', 'Category', 'Notes'];
@@ -459,14 +489,184 @@ export async function deleteProperty(propertyId: string, boardId: string) {
     revalidatePath(`/board/${boardId}`);
 }
 
-export async function deleteEntry(entryId: string, boardId: string) {
+export async function deleteEntries(entryIds: string[], boardId: string) {
     const supabase = await createClient();
 
-    const { error } = await supabase.from('entries').delete().eq('id', entryId);
-    if (error) {
-        return limitedOrThrow('Failed to delete entry', error);
-    }
-
+    const error = await deleteAll(supabase, 'entries', entryIds);
+    // Also when it failed, a long list goes in parts and some may be gone.
     revalidatePath(`/board/${boardId}`);
+    if (error) {
+        return limitedOrThrow('Failed to delete rows', error);
+    }
 }
 
+// Makes a new board with the same columns and options, and with `withRows`
+// everything in them too. Returns the new board's id and title.
+export async function duplicateBoard(boardId: string, withRows: boolean) {
+    const source = await getBoard(boardId);
+    if (!source) {
+        throw new Error('Failed to duplicate board: it no longer exists');
+    }
+    const supabase = await createClient();
+
+    // Making the ids here means nothing has to be read back in between. This
+    // has the new id for each column, option and row, by its old one.
+    const entries = withRows ? source.entries : [];
+    const newIds = new Map(
+        [...source.properties, ...source.propertyOptions, ...entries].map(({ id }) => [id, crypto.randomUUID() as string])
+    );
+    const newBoard = { id: crypto.randomUUID() as string, title: `${source.board.title} (copy)` };
+
+    const { error: boardError } = await supabase.from('boards').insert({
+        ...newBoard,
+        description: source.board.description,
+        owner_id: source.board.owner_id,
+        folder_id: source.board.folder_id,
+    });
+    if (boardError) {
+        return limitedOrThrow('Failed to duplicate board', boardError);
+    }
+
+    const cells = withRows ? source.cellValues.filter(hasCellData) : [];
+    const error = await insertAll(supabase, 'properties', source.properties.map(({ id, name, type, sort_order }) => (
+        { id: newIds.get(id), board_id: newBoard.id, name, type, sort_order }
+    ))) ?? await insertAll(supabase, 'property_options', source.propertyOptions.map(({ id, property_id, label, color, sort_order }) => (
+        { id: newIds.get(id), property_id: newIds.get(property_id), label, color, sort_order }
+    ))) ?? await insertAll(supabase, 'entries', entries.map(({ id, sort_order }) => (
+        { id: newIds.get(id), board_id: newBoard.id, sort_order }
+    ))) ?? await insertAll(supabase, 'cell_values', cells.map((cell) => ({
+        entry_id: newIds.get(cell.entry_id),
+        property_id: newIds.get(cell.property_id),
+        value_text: cell.value_text,
+        value_number: cell.value_number,
+        value_date: cell.value_date,
+        value_boolean: cell.value_boolean,
+        value_option_id: cell.value_option_id && newIds.get(cell.value_option_id),
+        value_grade: cell.value_grade,
+        value_weight: cell.value_weight,
+    })));
+
+    if (error) {
+        // Nothing at all is better than half a copy.
+        await deleteAll(supabase, 'boards', [newBoard.id]);
+    }
+    revalidatePath('/', 'layout');
+    return error ? limitedOrThrow('Failed to duplicate board', error) : newBoard;
+}
+
+// Adds rows to the end of a board, with any columns and options that aren't
+// there yet. It's all or nothing. `cut` has the rows to remove from the board
+// they came from, which only happens after everything else worked.
+export async function pasteRows(boardId: string, rowCount: number, columns: PasteColumn[], cut: CutRows | null) {
+    const supabase = await createClient();
+
+    const [propertiesResult, lastEntryResult] = await Promise.all([
+        supabase.from('properties').select('id, type, sort_order').eq('board_id', boardId),
+        supabase.from('entries').select('sort_order').eq('board_id', boardId).order('sort_order', { ascending: false }).limit(1),
+    ]);
+    const fetchError = propertiesResult.error ?? lastEntryResult.error;
+    if (fetchError) {
+        return limitedOrThrow('Failed to fetch the board', fetchError);
+    }
+    const properties = propertiesResult.data!;
+    const { data: options, error: optionsError } = await supabase
+        .from('property_options')
+        .select('id, property_id, label, sort_order')
+        .in('property_id', properties.map((prop) => prop.id));
+    if (optionsError) {
+        return limitedOrThrow('Failed to fetch options', optionsError);
+    }
+
+    const firstRow = (lastEntryResult.data![0]?.sort_order ?? -1) + 1;
+    const newEntries = Array.from({ length: rowCount }, (_, index) => (
+        { id: crypto.randomUUID() as string, board_id: boardId, sort_order: firstRow + index }
+    ));
+    let nextColumn = Math.max(-1, ...properties.map((prop) => prop.sort_order)) + 1;
+    const newProperties: { id: string; board_id: string; name: string; type: PropertyType; sort_order: number }[] = [];
+    const newOptions: { id: string; property_id: string; label: string; color: string | null; sort_order: number }[] = [];
+    const cells: object[] = [];
+
+    for (const column of columns) {
+        const existing = properties.find((prop) => prop.id === column.propertyId);
+        if (column.propertyId && !existing) {
+            throw new Error('Failed to paste: a column was deleted in the meantime');
+        }
+        const type: PropertyType = existing?.type ?? column.type;
+        const propertyId: string = existing?.id ?? crypto.randomUUID();
+        if (!existing) {
+            newProperties.push({ id: propertyId, board_id: boardId, name: column.name, type, sort_order: nextColumn++ });
+        }
+
+        const columnOptions = options.filter((option) => option.property_id === propertyId);
+        let nextOption = Math.max(-1, ...columnOptions.map((option) => option.sort_order)) + 1;
+        const getOptionId = (label: string) => {
+            const found = columnOptions.find((option) => isSameName(option.label, label));
+            if (found) return found.id;
+            const color = column.options.find((option) => isSameName(option.label, label))?.color ?? nextOptionColor(nextOption);
+            const option = { id: crypto.randomUUID() as string, property_id: propertyId, label, color, sort_order: nextOption++ };
+            columnOptions.push(option);
+            newOptions.push(option);
+            return option.id;
+        };
+        // A new column gets every option it had, also the ones not in use.
+        if (!existing && type === 'select') {
+            column.options.forEach((option) => getOptionId(option.label));
+        }
+
+        newEntries.forEach((entry, index) => {
+            const text = column.cells[index];
+            if (!text) return;
+            const value: CellInput = type === 'select' ? getOptionId(text) : parseCell(type, text);
+            if (value === null) return;
+            const fields = toCellFields(type, value);
+            if (hasCellData(fields)) cells.push({ entry_id: entry.id, property_id: propertyId, ...fields });
+        });
+    }
+
+    // The rows go first, they're the most likely to be refused.
+    const error = await insertAll(supabase, 'entries', newEntries)
+        ?? await insertAll(supabase, 'properties', newProperties)
+        ?? await insertAll(supabase, 'property_options', newOptions)
+        ?? await insertAll(supabase, 'cell_values', cells);
+    if (error) {
+        // Deleting a row or column takes its cells and options along.
+        await deleteAll(supabase, 'entries', newEntries.map(({ id }) => id));
+        await deleteAll(supabase, 'properties', newProperties.map(({ id }) => id));
+        await deleteAll(supabase, 'property_options', newOptions.map(({ id }) => id));
+        revalidatePath('/', 'layout');
+        const refused = limitedOrThrow('Failed to paste rows', error);
+        // The usual message says the board is full, which it isn't yet.
+        if (['guest_row_limit', 'guest_column_limit', 'guest_option_limit'].includes(refused.limit)) {
+            return { limit: 'guest_paste_limit' as const };
+        }
+        return refused.limit === 'account_row_limit' ? { limit: 'account_paste_limit' as const } : refused;
+    }
+
+    const cutError = cut && await deleteAll(supabase, 'entries', cut.entryIds);
+    if (cutError) {
+        console.error('Error removing the cut rows:', cutError.message);
+    }
+    revalidatePath('/', 'layout');
+    return { originalsLeft: !!cutError };
+}
+
+// Cutting and pasting on the same board. Nothing has to be made again, the
+// rows only move to the end, in the order they were cut.
+export async function moveRowsToEnd(boardId: string, entryIds: string[]) {
+    const view = await getBoard(boardId);
+    const isThere = new Set(view?.entries.map((entry) => entry.id));
+    const last = Math.max(-1, ...(view?.entries ?? []).map((entry) => entry.sort_order));
+    // Saving a row that was deleted in the meantime would bring it back empty.
+    const moved = entryIds
+        .filter((id) => isThere.has(id))
+        .map((id, index) => ({ id, board_id: boardId, sort_order: last + 1 + index }));
+
+    if (moved.length > 0) {
+        const supabase = await createClient();
+        const { error } = await supabase.from('entries').upsert(moved, { onConflict: 'id' });
+        if (error) {
+            return limitedOrThrow('Failed to move rows', error);
+        }
+    }
+    revalidatePath(`/board/${boardId}`);
+}

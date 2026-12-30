@@ -10,6 +10,7 @@ import { PanelLeftClose, PanelLeftOpen, Plus, MoreHorizontal } from 'lucide-reac
 import { useTabs } from '@/components/tabs-context';
 import { useLimits } from '@/components/limits-context';
 import { FolderRow } from '@/components/folder-row';
+import { DuplicateBoardItems } from '@/components/duplicate-board-items';
 import {
     DropdownMenu,
     DropdownMenuTrigger,
@@ -66,7 +67,7 @@ export function Sidebar({
                             <MoreHorizontal />
                         </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start">
+                    <DropdownMenuContent align="start" className="w-auto">
                         <DropdownMenuSub>
                             <DropdownMenuSubTrigger>
                                 Add to folder
@@ -92,6 +93,7 @@ export function Sidebar({
                                 Remove from folder
                             </DropdownMenuItem>
                         )}
+                        <DuplicateBoardItems boardId={board.id} />
                         <DropdownMenuItem
                             variant="destructive"
                             onClick={() => {

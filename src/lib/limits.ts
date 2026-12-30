@@ -32,6 +32,18 @@ const LIMIT_MESSAGES = {
         description: `Guest accounts can have up to ${GUEST_LIMITS.textLength.toLocaleString('en-US')} characters in one field, so your last change wasn't saved. Shorten it, or create an account to write more and keep your boards.`,
         dismiss: "I'll shorten it",
     },
+    // The next two aren't from the database. See pasteRows, which returns them
+    // when it's refused for adding too much at once.
+    guest_paste_limit: {
+        title: "That doesn't fit on this board",
+        description: `Guest boards can have up to ${GUEST_LIMITS.rowsPerBoard} rows, ${GUEST_LIMITS.columnsPerBoard} columns, and ${GUEST_LIMITS.optionsPerDropdown} options in each select column, so nothing was pasted. Make some room or paste less, or create an account to add more and keep your boards.`,
+        dismiss: 'OK',
+    },
+    account_paste_limit: {
+        title: "That doesn't fit on this board",
+        description: 'A board can have up to 2,000 rows, so nothing was pasted. Make some room or paste fewer rows.',
+        dismiss: 'OK',
+    },
     guest_rate_limit: {
         title: "That's a lot of changes at once",
         description: `Guest accounts can make up to ${GUEST_LIMITS.changesPerMinute} changes a minute, so your last change wasn't saved. Wait a minute and do it again, or create an account to work without this limit.`,
