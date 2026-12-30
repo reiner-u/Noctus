@@ -26,7 +26,7 @@ Reaching a limit opens a popup that offers to remove something or create an acco
 
 Creating an account links Google to the guest user, so the id stays the same and nothing has to move. If that Google account already has a Noctus account, linking is refused and the guest is asked whether to bring their boards along. Moving them takes a one-hour, single-use token created while still signed in as the guest, and only its hash is stored, so both sides have to be proven.
 
-Cloudflare Turnstile checks for bots before a guest is created, there can be at most 300 guests at once, and a daily `pg_cron` job deletes guests nobody has used for 30 days. The SQL is in `supabase/`, each migration with an undo script, and the tests in `supabase/tests` run against the real database and always end in an error on purpose, so Postgres rolls everything back.
+Cloudflare Turnstile checks for bots before a guest is created, there can be at most 300 guests at once, and a daily `pg_cron` job deletes guests nobody has used for 30 days. The SQL is in `supabase/`, each migration with an undo script. The checks in `supabase/tests` always end in an error on purpose, so Postgres rolls everything back and they're safe on the real database too.
 
 ### The board table
 
@@ -110,6 +110,11 @@ src/
     types.ts                  : Board, Folder, Property, PropertyOption, BoardEntry, CellValue, BoardView
 supabase/
   migrations/ undo/ tests/    : guest limits, moving boards, and the cleanup, with a way back for each
+tests/                        : the regression tests, one *.spec.ts file per area
+  support/app.ts              : how to find and use each part of the app, the first place to look when the UI changes
+  support/fake-supabase.ts    : stands in for Supabase and Google during the tests
+  support/schema.sql          : the base tables for the test database
+.github/workflows/tests.yaml  : runs the tests on every push
 ```
 
 ---
@@ -129,6 +134,21 @@ npm run dev
 Needs a `.env.local` with `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` pointing at a Supabase project with the schema described above (boards, properties, property_options, entries, cell_values, folders), plus a Google OAuth client registered in Google Cloud Console with both `http://localhost:3000` and the deployed URL as authorized origins.
 
 Guest mode is optional. The button only shows when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set, and it needs the SQL in `supabase/migrations`, plus anonymous sign-ins, manual linking and Turnstile turned on in Supabase's Auth settings.
+
+---
+
+## Tests
+
+```bash
+npx playwright install chromium webkit   # only the first time
+npm test
+```
+
+Playwright goes through the app in Chrome's and Safari's engines: guest sign-in and limits, the entry panel, creating an account, moving guest boards, and the basics of boards, folders and grades. `npm test -- --ui` shows each step as it happens, and `npm test -- entry-panel` runs one file. GitHub Actions runs all of it on every push.
+
+The tests never touch the real Supabase project. They build the app against a stand-in on the same computer, backed by an in-memory Postgres (PGlite) with the real files from `supabase/migrations`, so the guest limits and the checks in `supabase/tests` are the real ones. The base tables are older than the migrations, so `tests/support/schema.sql` has a version of those, and a new column has to be added there or in a migration. Google's page and Turnstile are stand-ins too, and a test fails if the page tries to reach any other site.
+
+`npm test` leaves a build in `.next` that points at the stand-in, so run `npm run build` before using `npm start`. `npm run dev` isn't affected.
 
 ---
 
