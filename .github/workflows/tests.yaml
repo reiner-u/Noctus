@@ -1,0 +1,48 @@
+name: Tests
+
+on:
+  push:
+  workflow_dispatch:
+
+# A newer push to a branch makes its older run pointless. Runs on main always
+# finish, because Vercel waits for them before putting a commit live.
+concurrency:
+  group: tests-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+# No secrets are used here, the tests bring their own stand-in for Supabase.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Vercel's Deployment Checks look for this name, so change it there too.
+    name: Regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --include=dev
+
+      - name: Check the types in the tests
+        run: npm run test:types
+
+      - name: Install Chrome's and Safari's engines
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Run the tests
+        run: npm test
+
+      - name: Keep the report when something failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
