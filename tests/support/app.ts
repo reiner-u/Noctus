@@ -158,7 +158,8 @@ export class NoctusApp {
 
     // Clicks a blank row, away from the inputs in it.
     async openBlankRow(row: Locator) {
-        await row.locator('td').first().click();
+        // The first one has the box to select it.
+        await row.locator('td').nth(1).click();
         await expect(this.entryPanel).toBeVisible();
     }
 
@@ -178,14 +179,114 @@ export class NoctusApp {
 
     async addRow(name: string) {
         await this.openNewEntry();
+        const blankRows = this.rows.getByRole('button', { name: 'Edit entry', includeHidden: true });
+        const before = await blankRows.count();
         await this.panelField('Name').fill(name);
         await this.panelButton('Save').click();
         await expect(this.entryPanel).toBeHidden();
+        // The row gets new inputs when it stops being blank. On a slow computer
+        // a test could still type in the old ones.
+        await expect(blankRows).toHaveCount(before - 1);
     }
 
     // The first input in each row, which is Name on a new board.
     cell(row: number) {
         return this.rows.nth(row).locator('input').first();
+    }
+
+    // --- Copying and pasting ---
+
+    get selectionBar() {
+        return this.page.getByRole('toolbar', { name: 'Selected rows' });
+    }
+
+    // What just happened, like "Pasted 2 rows."
+    get notice() {
+        return this.main.getByRole('status');
+    }
+
+    async selectRows(...indexes: number[]) {
+        for (const index of indexes) await this.rows.nth(index).getByRole('checkbox', { name: 'Select row' }).click();
+    }
+
+    async deleteRows(...indexes: number[]) {
+        await this.selectRows(...indexes);
+        await this.main.getByRole('button', { name: 'Delete selected rows' }).click();
+    }
+
+    async deleteBoard(title = 'Untitled board') {
+        await this.boardLinks(title).first().hover();
+        await this.boardLinks(title).first().locator('..').getByRole('button', { name: 'Board options' }).click();
+        await this.page.getByRole('menuitem', { name: 'Delete' }).click();
+    }
+
+    // What Cmd+C and Cmd+X put on the clipboard. The tests keep that to
+    // themselves instead of using the computer's real clipboard, which every
+    // test running at the same time would share.
+    async copy(type: 'copy' | 'cut' = 'copy') {
+        return this.page.evaluate((type) => {
+            const clipboardData = new DataTransfer();
+            (document.activeElement ?? document.body).dispatchEvent(
+                new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }));
+            return { text: clipboardData.getData('text/plain'), html: clipboardData.getData('text/html') };
+        }, type);
+    }
+
+    async paste({ text, html = '' }: { text: string; html?: string }) {
+        await this.page.evaluate(({ text, html }) => {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData('text/plain', text);
+            if (html) clipboardData.setData('text/html', html);
+            (document.activeElement ?? document.body).dispatchEvent(
+                new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        }, { text, html });
+    }
+
+    // A board made in the database, much faster than clicking it together.
+    // Select columns get an option for each different value.
+    async addBoard(title: string, columns: [name: string, type: string][], rows: (string | null)[][] = []) {
+        const [board] = await this.sql('insert into boards (owner_id, title) values ($1, $2) returning id', [await this.userId(), title]);
+        const properties: Record<string, unknown>[] = [];
+        for (const [index, [name, type]] of columns.entries()) {
+            const [property] = await this.sql(
+                'insert into properties (board_id, name, type, sort_order) values ($1, $2, $3::property_type, $4) returning id',
+                [board.id, name, type, index]);
+            properties.push(property);
+            if (type !== 'select') continue;
+            for (const [n, label] of [...new Set(rows.map((row) => row[index]).filter(Boolean))].entries()) {
+                await this.sql(`insert into property_options (property_id, label, color, sort_order) values ($1, $2, 'purple', $3)`, [property.id, label, n]);
+            }
+        }
+        for (const [index, row] of rows.entries()) {
+            const [entry] = await this.sql('insert into entries (board_id, sort_order) values ($1, $2) returning id', [board.id, index]);
+            for (const [n, value] of row.entries()) {
+                if (value === null) continue;
+                const type = columns[n][1];
+                const [column, source] = type === 'select'
+                    ? ['value_option_id', '(select id from property_options where property_id = $2 and label = $3)']
+                    : [`value_${type}`, `$3::${{ text: 'text', date: 'timestamptz', boolean: 'boolean' }[type] ?? 'numeric'}`];
+                await this.sql(`insert into cell_values (entry_id, property_id, ${column}) values ($1, $2, ${source})`, [entry.id, properties[n].id, value]);
+            }
+        }
+        return board.id as string;
+    }
+
+    // Everything saved on a board: its columns, and each row as text.
+    async savedBoard(title: string) {
+        const user = await this.userId();
+        const columns = await this.sql(
+            `select p.name, p.type::text from properties p join boards b on b.id = p.board_id
+             where b.owner_id = $1 and b.title = $2 order by p.sort_order`, [user, title]);
+        const rows = await this.sql(
+            `select array(
+                 select coalesce(c.value_text, c.value_number::text, to_char(c.value_date at time zone 'utc', 'YYYY-MM-DD'), c.value_boolean::text,
+                     (select o.label || ' ' || coalesce(o.color, '') from property_options o where o.id = c.value_option_id and o.property_id = p.id),
+                     concat_ws('/', c.value_grade, c.value_weight), '')
+                 from properties p left join cell_values c on c.property_id = p.id and c.entry_id = e.id
+                 where p.board_id = b.id order by p.sort_order) as cells
+             from entries e join boards b on b.id = e.board_id
+             where b.owner_id = $1 and b.title = $2 order by e.sort_order`, [user, title]);
+        return { columns: columns.map((c) => `${c.name}: ${c.type}`), rows: rows.map((row) => row.cells) };
     }
 
     // --- The database behind it ---

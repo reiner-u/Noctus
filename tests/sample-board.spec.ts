@@ -32,7 +32,7 @@ test('a new account starts on it, and deleting it is final', async ({ app }, tes
     const email = `sample-${testInfo.testId}-${testInfo.retry}@example.com`;
     await app.signInWithGoogle(email);
     await expectSampleBoard(app);
-    await app.main.getByRole('button', { name: 'Delete board' }).click();
+    await app.deleteBoard('Sample Board');
     await app.waitForPath('/');
 
     // As if they come back another day.

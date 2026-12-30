@@ -170,7 +170,7 @@ test('tabs survive a refresh, and deleting the open board goes home', async ({ g
     await guest.refresh();
     await expect(tab).toBeVisible();
 
-    await guest.main.getByRole('button', { name: 'Delete board' }).click();
+    await guest.deleteBoard();
     await guest.waitForPath('/');
     await expect(guest.boardLinks()).toHaveCount(0);
     await expect(tab).toBeHidden();

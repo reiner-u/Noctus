@@ -83,8 +83,7 @@ test('emptying a row only makes it blank after leaving it', async ({ guest, page
 
 test('deleting a blank row does not open it', async ({ guest }) => {
     await guest.addBlankRow();
-    await guest.rows.first().hover();
-    await guest.rows.first().getByRole('button', { name: 'Delete row' }).click();
+    await guest.deleteRows(0);
     await expect(guest.rows).toHaveCount(0);
     await expect(guest.entryPanel).toBeHidden();
 });
@@ -112,4 +111,15 @@ test('a table wider than the window can be scrolled sideways', async ({ guest })
     await card.hover();
     await guest.page.mouse.wheel(3000, 0);
     await expect(guest.main.locator('thead th').last()).toBeInViewport({ ratio: 0.9 });
+});
+
+test('deleting a row that was edited leaves the others as they were', async ({ guest }) => {
+    await guest.addRow('First');
+    await guest.addRow('Second');
+    await guest.cell(0).fill('First, edited');
+    await guest.cell(0).blur();
+    await expect.poll(() => guest.savedNames()).toEqual(['First, edited', 'Second']);
+    await guest.deleteRows(0);
+    await expect(guest.rows).toHaveCount(1);
+    await expect(guest.cell(0)).toHaveValue('Second');
 });

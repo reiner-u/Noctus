@@ -46,8 +46,7 @@ test('the 11th row is refused, and deleting one makes room', async ({ guest }) =
     await expect(guest.popup).toBeHidden();
     await expect(guest.rows).toHaveCount(10);
 
-    await guest.rows.first().hover();
-    await guest.rows.first().getByRole('button', { name: 'Delete row' }).click();
+    await guest.deleteRows(0);
     await expect(guest.rows).toHaveCount(9);
     await guest.addRow('Row 11');
     await expect(guest.rows).toHaveCount(10);
