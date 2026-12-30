@@ -4,6 +4,7 @@ import { GUEST_LIMITS } from '@/lib/guest-limits';
 import { SITE } from '@/lib/site';
 
 export const metadata: Metadata = {
+    alternates: { canonical: '/terms' },
     title: 'Terms of service | Noctus',
     description: 'The rules for using Noctus.',
 };

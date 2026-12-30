@@ -4,7 +4,7 @@ A Notion-inspired scheduling and database app, built to replace a partner's Noti
 
 At its core it's a dynamic table system: create a board, define whatever columns you actually need (text, number, date, boolean, a per-row weighted grade, or a user-defined select/dropdown with colored options), add rows, and edit cells directly or through a slide-over panel that shows one row's full set of properties at once. Boards can be grouped into folders, opened as tabs, and a Notion-style "Master Schedule" starter template is one click away from the same menu that creates a blank board. Dates show how many days until they're due, or how overdue they are, computed live rather than stored.
 
-**Live:** [noctus-weld.vercel.app](https://noctus-weld.vercel.app/). Press "Try as guest" to look around without an account, or log in with Google to keep your boards.
+**Live:** [noctusweb.app](https://noctusweb.app/). Press "Try as guest" to look around without an account, or log in with Google to keep your boards.
 
 ---
 

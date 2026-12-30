@@ -23,6 +23,20 @@ for (const { path, heading } of PAGES) {
     });
 }
 
+const MAIN_ADDRESSES = [
+    { path: '/', address: 'https://noctusweb.app' },
+    { path: '/about', address: 'https://noctusweb.app' },
+    { path: '/privacy', address: 'https://noctusweb.app/privacy' },
+    { path: '/terms', address: 'https://noctusweb.app/terms' },
+];
+
+for (const { path, address } of MAIN_ADDRESSES) {
+    test(`${path} tells search engines its main address`, async ({ app, page }) => {
+        await app.goto(path);
+        await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', address);
+    });
+}
+
 test('boards need a login', async ({ app }) => {
     await app.page.goto(APP_URL + '/board/00000000-0000-4000-8000-000000000000');
     await expect(app.page).toHaveURL(/\/login$/);

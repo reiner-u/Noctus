@@ -418,7 +418,7 @@ export async function deleteBoard(boardId: string) {
     // page actually submitted this action. Deleting a different board
     // from the sidebar shouldn't kick you off the one you're looking at.
     // The referer header holds the URL of the page the form was on,
-    // something like https://noctus.app/board/abc123, so pulling the
+    // something like https://noctusweb.app/board/abc123, so pulling the
     // id out of that and comparing to boardId tells us which case this is.
     const referer = (await headers()).get('referer');
     const viewedBoardId = referer?.match(/\/board\/([^/?#]+)/)?.[1];

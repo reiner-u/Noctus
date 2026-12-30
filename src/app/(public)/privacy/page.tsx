@@ -3,6 +3,7 @@ import { GUEST_LIMITS } from '@/lib/guest-limits';
 import { SITE } from '@/lib/site';
 
 export const metadata: Metadata = {
+    alternates: { canonical: '/privacy' },
     title: 'Privacy policy | Noctus',
     description: 'What Noctus stores, where it goes, and how to have it deleted.',
 };

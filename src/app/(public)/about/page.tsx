@@ -4,6 +4,9 @@ import { Button } from '@/components/ui/button';
 import { GUEST_LIMITS } from '@/lib/guest-limits';
 
 export const metadata: Metadata = {
+    // Search engines should list this at the main address, and at "/" instead of
+    // "/about", which shows the same page.
+    alternates: { canonical: '/' },
     title: 'Noctus: class schedules, assessments and grades',
     description: 'Keep your classes, due dates and grades in boards you set up yourself.',
 };
