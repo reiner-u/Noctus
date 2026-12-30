@@ -1,14 +1,12 @@
 'use client'
 
 import { useState, useRef } from 'react';
-import type { Property, PropertyOption, CellValue, PropertyType } from '@/lib/types';
+import { PROPERTY_TYPES, type Property, type PropertyOption, type CellValue, type PropertyType } from '@/lib/types';
 import { updateProperty, deleteProperty, addPropertyOption, deletePropertyOption } from '@/lib/actions/boards';
 import { useLimits } from '@/components/limits-context';
 import { Button } from '@/components/ui/button';
 import { Trash2, Check, X } from 'lucide-react';
 import { getOptionColor } from '@/lib/option-colors';
-
-const PROPERTY_TYPES: PropertyType[] = ['text', 'number', 'date', 'boolean', 'select', 'grade'];
 
 interface PropertyHeaderProps {
     property: Property;

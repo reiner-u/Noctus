@@ -1,4 +1,5 @@
-export type PropertyType = 'text' | 'number' | 'date' | 'boolean' | 'select' | 'grade';
+export const PROPERTY_TYPES = ['text', 'number', 'date', 'boolean', 'select', 'grade'] as const;
+export type PropertyType = (typeof PROPERTY_TYPES)[number];
 
 export interface Board {
     id: string;

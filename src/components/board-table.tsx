@@ -1,13 +1,15 @@
 'use client'
 
-import { useMemo, useState, useCallback, useRef, Fragment } from 'react';
+import { useMemo, useState, useCallback, useRef, startTransition, Fragment } from 'react';
 import {
     useReactTable,
     getCoreRowModel,
     getSortedRowModel,
     getFilteredRowModel,
+    filterFns,
     flexRender,
     type ColumnDef,
+    type FilterFn,
     type SortingState,
     type ColumnFiltersState,
     type Row,
@@ -19,10 +21,12 @@ import { DateCell } from '@/components/cell-inputs/date-cell';
 import { BooleanCell } from '@/components/cell-inputs/boolean-cell';
 import { SelectCell } from '@/components/cell-inputs/select-cell';
 import { GradeCell } from '@/components/cell-inputs/grade-cell';
+import { hasCellData } from '@/lib/cell-fields';
 import { isEntryDone } from '@/lib/entry-status';
 import { addEntry, addProperty, updateCellValue, deleteEntry } from '@/lib/actions/boards';
 import { Button } from '@/components/ui/button';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { AddRowButton } from '@/components/add-row-button';
 import { PropertyHeader } from '@/components/property-header';
 import { EntryPanel } from '@/components/entry-panel';
 import { BoardToolbar } from '@/components/board-toolbar';
@@ -58,12 +62,41 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
     const [openEntryId, setOpenEntryId] = useState<string | null>(null);
     const [showFilters, setShowFilters] = useState(false);
 
+    // The row being edited in the table. Emptying its last cell shouldn't
+    // turn it into a blank row while someone is still typing in it.
+    const [activeEntryId, setActiveEntryId] = useState<string | null>(null);
+
+    // Adding rows never waits for the previous one: each click only adds to
+    // the queue, and they're saved one at a time. `expectedRows` is how many
+    // rows there will be when it's done, and the ones that aren't there yet
+    // get a placeholder, which goes away as the real row comes in.
+    const queuedRows = useRef(0);
+    const isAddingRows = useRef(false);
+    const [expectedRows, setExpectedRows] = useState(0);
+    const placeholderCount = Math.max(0, expectedRows - entries.length);
+
     async function handleAddEntry() {
-        const added = await attempt(() => addEntry(boardId), "Couldn't add the row");
-        if (added.ok) {
-            setOpenEntryId(added.value);
+        queuedRows.current += 1;
+        setExpectedRows((expected) => Math.max(expected, entries.length) + 1);
+        if (isAddingRows.current) return;
+
+        isAddingRows.current = true;
+        while (queuedRows.current > 0) {
+            const added = await attempt(() => addEntry(boardId), "Couldn't add the row");
+            // The rest would be refused for the same reason, once is enough
+            // to hear about it.
+            queuedRows.current = added.ok ? queuedRows.current - 1 : 0;
         }
+        isAddingRows.current = false;
+        startTransition(() => setExpectedRows(0));
     }
+
+    // Every row with something in it. The others are blank: they open in the
+    // entry panel, while these are edited right in the table.
+    const filledEntryIds = useMemo(
+        () => new Set(cellValues.filter(hasCellData).map((cv) => cv.entry_id)),
+        [cellValues]
+    );
 
     // PropertyHeader holds its own local edit-mode state (isEditing,
     // draftType, etc). If the function passed as `header` to TanStack
@@ -176,6 +209,9 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
         const ranks = new Map(propertyOptions.map((opt, index) => [opt.id, index]));
         const optionRank = (id: string | null) => ranks.get(id ?? '') ?? ranks.size;
 
+        const keepBlankRows = (filter: FilterFn<BoardEntry>): FilterFn<BoardEntry> => (row, ...rest) =>
+            !filledEntryIds.has(row.original.id) || filter(row, ...rest);
+
         return properties.map((prop) => ({
             id: prop.id,
             // Lets the filter row (further down) read a column's property
@@ -217,10 +253,12 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             // built-in date-range filter, values here are ISO strings
             // (that's what Supabase returns for a timestamptz column),
             // so they're converted to timestamps before comparing.
-            filterFn: (prop.type === 'number' || prop.type === 'grade'
+            // Blank rows always stay visible, there's nothing in them to
+            // filter on and a row that was just added shouldn't vanish.
+            filterFn: keepBlankRows((prop.type === 'number' || prop.type === 'grade'
                 ? inRange
                 : prop.type === 'boolean' || prop.type === 'select'
-                    ? 'equals'
+                    ? filterFns.equals
                     : prop.type === 'date'
                         ? (row: any, columnId: string, filterValue: [string, string]) => {
                             if (!filterValue || (!filterValue[0] && !filterValue[1])) return true;
@@ -232,7 +270,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
                             if (end && time > new Date(end).getTime()) return false;
                             return true;
                         }
-                        : 'includesString') as any,
+                        : filterFns.includesString) as any),
             // The accessor hands back an option id for select columns,
             // which is what the filter wants, but sorting by it means
             // sorting by random uuids. This compares each option's place
@@ -251,7 +289,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             header: renderPropertyHeader,
             cell: renderCell,
         }));
-    }, [properties, propertyOptions, cellValues, renderPropertyHeader, renderCell]);
+    }, [properties, propertyOptions, cellValues, filledEntryIds, renderPropertyHeader, renderCell]);
 
     const data = useMemo(() => {
         const entryMap = new Map<string, any>();
@@ -275,6 +313,13 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
         onColumnFiltersChange: setColumnFilters,
     });
 
+    // Sorting leaves blank rows at the bottom, next to the button that adds them.
+    const sortedRows = table.getRowModel().rows;
+    const rows = sorting.length === 0 ? sortedRows : [
+        ...sortedRows.filter((row) => filledEntryIds.has(row.original.id)),
+        ...sortedRows.filter((row) => !filledEntryIds.has(row.original.id)),
+    ];
+
     return ( 
         <>
         <BoardToolbar
@@ -288,7 +333,7 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             showFilters={showFilters}
             onToggleFilters={() => setShowFilters((prev) => !prev)}
         />
-        <div className="overflow-hidden rounded-lg border bg-card shadow-sm">
+        <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
         <table className="w-full border-collapse">
             <thead>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -394,30 +439,79 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             ))}
             </thead>
             <tbody>
-                {table.getRowModel().rows.map((row) => (
-                    <tr key={row.id} className="group transition-colors hover:bg-accent/40">
+                {rows.map((row) => {
+                    const entryId = row.original.id;
+                    const isBlank = !filledEntryIds.has(entryId) && activeEntryId !== entryId;
+                    return (
+                    // The key changes when a row stops being blank, so its
+                    // inputs start over with what was saved. An input someone
+                    // typed in before ignores a new defaultValue.
+                    <tr
+                        key={isBlank ? `${row.id}-blank` : row.id}
+                        className={`group transition-colors hover:bg-accent/40 ${isBlank ? 'cursor-pointer' : ''}`}
+                        onClick={isBlank ? () => setOpenEntryId(entryId) : undefined}
+                        onFocus={isBlank ? undefined : () => setActiveEntryId(entryId)}
+                        onBlur={(e) => {
+                            // Still in this row, or in the list of one of its
+                            // dropdowns, which is rendered outside of it.
+                            if (e.currentTarget.contains(e.relatedTarget) || e.relatedTarget?.closest('[role="listbox"]')) {
+                                return;
+                            }
+                            setActiveEntryId((active) => (active === entryId ? null : active));
+                        }}
+                    >
                     {row.getVisibleCells().map((cell) => (
-                        <td key={cell.id} className="border-b border-r px-4 py-2">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+                        <td key={cell.id} className="border-b border-r px-4 py-2">
+                            {/* A click on a blank row should open the panel
+                                and not land in one of its inputs. */}
+                            <div inert={isBlank}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</div>
+                        </td>
                     ))}
                     <td className="border-b px-2 py-2">
+                        <div className="flex justify-end">
+                        {isBlank && (
+                            // The whole row does the same for a mouse, this
+                            // is how to get there with a keyboard.
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Edit entry"
+                                className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                            >
+                                <Pencil />
+                            </Button>
+                        )}
                         <Button
                             variant="ghost"
                             size="icon"
-                            className="opacity-0 transition-opacity group-hover:opacity-100"
-                            onClick={() => {
+                            aria-label="Delete row"
+                            className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                            onClick={(e) => {
+                                // Not a click on the row, which would open it.
+                                e.stopPropagation();
                                 if (confirm('Delete this row? This deletes every value in it too.')) {
-                                    attempt(() => deleteEntry(row.original.id, boardId), "Couldn't delete the row");
+                                    attempt(() => deleteEntry(entryId, boardId), "Couldn't delete the row");
                                 }
                             }}
                         >
                             <Trash2 />
                         </Button>
+                        </div>
                     </td>
+                    </tr>
+                    );
+                })}
+                {Array.from({ length: placeholderCount }, (_, index) => (
+                    <tr key={`placeholder-${index}`} aria-hidden>
+                        <td colSpan={properties.length + 1} className="border-b px-4 py-2">
+                            <div className="h-8 animate-pulse rounded bg-muted" />
+                        </td>
                     </tr>
                 ))}
             </tbody>
         </table>
         </div>
+        <AddRowButton onClick={handleAddEntry} />
         {isGuest && (
             <p className="mt-2 text-xs text-muted-foreground">
                 {entries.length} of {GUEST_LIMITS.rowsPerBoard} guest rows used
@@ -436,7 +530,6 @@ export function BoardTable({ boardId, boardTitle, properties, propertyOptions, e
             boardId={boardId}
             properties={properties}
             propertyOptions={propertyOptions}
-            cellValues={cellValues}
             onClose={() => setOpenEntryId(null)}
         />
         </>

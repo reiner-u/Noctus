@@ -7,6 +7,10 @@ import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { nextOptionColor } from '@/lib/option-colors';
 import { limitedOrThrow } from '@/lib/limits';
+import { toCellFields, type CellFields, type CellInput } from '@/lib/cell-fields';
+
+// What a new board starts with, all of the same type a new column gets.
+const DEFAULT_COLUMNS = ['Name', 'Category', 'Notes'];
 
 // Every action here returns a Limited when the database refused it because of
 // a limit, see lib/limits.ts. Components call them through useLimits().attempt.
@@ -31,13 +35,13 @@ export async function createBoard(folderId: string | null = null) {
         return limitedOrThrow('Failed to create board', error);
     }
 
-    // Without a column there's nothing to fill in when adding an entry. The
-    // board still works if this fails, the entry panel offers to add one.
+    // Without columns there's nothing to fill in. The board still works if
+    // this fails, the entry panel can add them too.
     const { error: propertyError } = await supabase
         .from('properties')
-        .insert({ board_id: board.id, name: 'Name', type: 'text', sort_order: 0 });
+        .insert(DEFAULT_COLUMNS.map((name, index) => ({ board_id: board.id, name, type: 'text', sort_order: index })));
     if (propertyError) {
-        console.error('Error adding the first column:', propertyError.message);
+        console.error('Error adding the default columns:', propertyError.message);
     }
 
     revalidatePath('/', 'layout');
@@ -216,7 +220,8 @@ export async function deletePropertyOption(optionId: string, boardId: string) {
     revalidatePath(`/board/${boardId}`);
 }
 
-export async function addProperty(boardId: string, name: string, type: PropertyType) {
+// `optionLabels` is for select columns, to add one with its options in one go.
+export async function addProperty(boardId: string, name: string, type: PropertyType, optionLabels: string[] = []) {
     const supabase = await createClient();
 
     const { data: existingProperties, error: fetchError } = await supabase
@@ -231,14 +236,36 @@ export async function addProperty(boardId: string, name: string, type: PropertyT
         ? Math.max(...existingProperties.map((p) => p.sort_order)) + 1
         : 0;
 
-    const { error: insertError } = await supabase.from('properties').insert({
-        board_id: boardId,
-        name,
-        type,
-        sort_order,
-    });
+    const { data: property, error: insertError } = await supabase
+        .from('properties')
+        .insert({
+            board_id: boardId,
+            name,
+            type,
+            sort_order,
+        })
+        .select('id')
+        .single();
     if (insertError) {
         return limitedOrThrow('Failed to add property', insertError);
+    }
+
+    if (optionLabels.length > 0) {
+        const { error: optionsError } = await supabase.from('property_options').insert(
+            optionLabels.map((label, index) => ({
+                property_id: property.id,
+                label,
+                sort_order: index,
+                color: nextOptionColor(index),
+            }))
+        );
+        if (optionsError) {
+            // Take the column away again, or trying a second time would
+            // leave two of them.
+            await supabase.from('properties').delete().eq('id', property.id);
+            revalidatePath(`/board/${boardId}`);
+            return limitedOrThrow('Failed to add options', optionsError);
+        }
     }
 
     revalidatePath(`/board/${boardId}`);
@@ -281,43 +308,39 @@ export async function updateCellValue(
     entryId: string,
     propertyId: string,
     type: PropertyType,
-    value: string | number | Date | boolean | null | { grade: number | null; weight: number | null }
+    value: CellInput
 ) {
     const supabase = await createClient();
 
-    const cellValueData: any = {
+    const cellValueData = {
         entry_id: entryId,
         property_id: propertyId,
+        ...toCellFields(type, value),
     };
-    switch (type) {
-        case 'text':
-            cellValueData.value_text = value as string | null;
-            break;
-        case 'number':
-            cellValueData.value_number = value as number | null;
-            break;  
-        case 'date':
-            cellValueData.value_date = value as Date | null;
-            break;
-        case 'boolean':
-            cellValueData.value_boolean = value as boolean | null;
-            break;
-        case 'select':
-            cellValueData.value_option_id = value as string | null;
-            break;
-        case 'grade': {
-            const gradeValue = value as { grade: number | null; weight: number | null };
-            cellValueData.value_grade = gradeValue.grade;
-            cellValueData.value_weight = gradeValue.weight;
-            break;
-        }
-    }
 
     const { error: upsertError } = await supabase
         .from('cell_values')
         .upsert(cellValueData, { onConflict: 'entry_id,property_id' });
     if (upsertError) {
         return limitedOrThrow('Failed to update cell value', upsertError);
+    }
+
+    revalidatePath(`/board/${boardId}`);
+}
+
+// Fills in several cells of one row at once. Either all of them are saved or
+// none are, and it counts as a single change for a guest.
+export async function saveEntry(boardId: string, entryId: string, cells: { propertyId: string; fields: CellFields }[]) {
+    const supabase = await createClient();
+
+    const { error } = await supabase
+        .from('cell_values')
+        .upsert(
+            cells.map(({ propertyId, fields }) => ({ entry_id: entryId, property_id: propertyId, ...fields })),
+            { onConflict: 'entry_id,property_id' }
+        );
+    if (error) {
+        return limitedOrThrow('Failed to save entry', error);
     }
 
     revalidatePath(`/board/${boardId}`);
