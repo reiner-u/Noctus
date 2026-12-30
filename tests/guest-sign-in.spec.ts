@@ -9,7 +9,7 @@ test('a guest gets in after the bot check and stays in after a refresh', async (
     await expect(app.sidebar).toContainText('Guest');
     await expect(app.sidebar).toContainText('0 of 5 guest boards used');
 
-    await page.reload();
+    await app.refresh();
     await expect(app.sidebar).toContainText('0 of 5 guest boards used');
 });
 

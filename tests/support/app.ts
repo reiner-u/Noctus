@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Request } from '@playwright/test';
 import { APP_URL, SUPABASE_URL } from './config';
 
 async function postToFake(path: string, data: unknown) {
@@ -20,6 +20,7 @@ export class NoctusApp {
     readonly rows: Locator;
     // What confirm() and alert() said. They're always accepted.
     readonly dialogs: string[] = [];
+    private readonly saving = new Set<Request>();
 
     constructor(page: Page) {
         this.page = page;
@@ -32,11 +33,17 @@ export class NoctusApp {
             this.dialogs.push(dialog.message());
             return dialog.accept();
         });
+        page.on('request', (request) => {
+            if (request.method() === 'POST' && request.url().startsWith(APP_URL)) this.saving.add(request);
+        });
+        page.on('requestfinished', (request) => this.saving.delete(request));
+        page.on('requestfailed', (request) => this.saving.delete(request));
     }
 
     // --- Getting around ---
 
     async goto(path: string) {
+        await this.doneSaving();
         await this.page.goto(APP_URL + path);
         await this.ready();
     }
@@ -48,6 +55,18 @@ export class NoctusApp {
             const button = document.querySelector('button');
             return !!button && Object.keys(button).some((key) => key.startsWith('__reactProps'));
         });
+    }
+
+    // The answer to a change includes a fresh copy of the page, and Safari
+    // counts it as an error when leaving cuts that off.
+    private async doneSaving() {
+        await expect.poll(() => this.saving.size, 'changes still being saved').toBe(0);
+    }
+
+    async refresh() {
+        await this.doneSaving();
+        await this.page.reload();
+        await this.ready();
     }
 
     async waitForPath(path: string | RegExp) {

@@ -5,11 +5,11 @@ test.beforeEach(async ({ guest }) => {
     await guest.openBoard();
 });
 
-test('Save keeps the row, also after a refresh', async ({ guest, page }) => {
+test('Save keeps the row, also after a refresh', async ({ guest }) => {
     await guest.addRow('Essay');
     await expect(guest.cell(0)).toHaveValue('Essay');
     expect(await guest.savedNames()).toEqual(['Essay']);
-    await page.reload();
+    await guest.refresh();
     await expect(guest.cell(0)).toHaveValue('Essay');
 });
 
@@ -56,10 +56,9 @@ test('a failed save keeps the panel open, and trying again works', async ({ gues
     expect(await guest.savedNames()).toEqual(['Second try']);
 });
 
-test('a board without columns offers to add one in the panel', async ({ guest, page }) => {
+test('a board without columns offers to add one in the panel', async ({ guest }) => {
     await guest.sql('delete from properties p using boards b where b.id = p.board_id and b.owner_id = $1', [await guest.userId()]);
-    await page.reload();
-    await guest.ready();
+    await guest.refresh();
     await guest.openNewEntry();
     await expect(guest.entryPanel).toContainText("doesn't have any columns yet");
     await guest.entryPanel.getByRole('button', { name: 'Add a Name column' }).click();

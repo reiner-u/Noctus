@@ -13,23 +13,23 @@ test('renaming a board and adding a description', async ({ guest, page }) => {
     await page.keyboard.press('Enter');
     await expect(guest.main.getByText('My schedule')).toBeVisible();
 
-    await page.reload();
+    await guest.refresh();
     await expect(guest.boardLinks('Fall classes')).toHaveCount(1);
     await expect(guest.main.getByText('My schedule')).toBeVisible();
 });
 
-test('editing a cell in the table saves it', async ({ guest, page }) => {
+test('editing a cell in the table saves it', async ({ guest }) => {
     await guest.createBoard();
     await guest.openBoard();
     await guest.addRow('Before');
     await guest.cell(0).fill('After');
     await guest.cell(0).blur();
     await expect.poll(() => guest.savedNames()).toEqual(['After']);
-    await page.reload();
+    await guest.refresh();
     await expect(guest.cell(0)).toHaveValue('After');
 });
 
-test('adding a column, and changing its type erases what was in it', async ({ guest, page }) => {
+test('adding a column, and changing its type erases what was in it', async ({ guest }) => {
     await guest.createBoard();
     await guest.openBoard();
     await guest.addRow('Lab report');
@@ -42,7 +42,7 @@ test('adding a column, and changing its type erases what was in it', async ({ gu
     await headers.first().locator('input').press('Enter');
     await expect(headers.first().locator('select')).toBeHidden();
     expect(guest.dialogs).toEqual(['Change type to number? Every value in this column will be erased.']);
-    await page.reload();
+    await guest.refresh();
     await expect(guest.cell(0)).toHaveAttribute('type', 'number');
     await expect(guest.cell(0)).toHaveValue('');
 });
@@ -127,13 +127,12 @@ test('folders hold boards, and deleting one keeps them', async ({ guest, page })
     await expect(guest.boardLinks()).toHaveCount(1);
 });
 
-test('tabs survive a refresh, and deleting the open board goes home', async ({ guest, page }) => {
+test('tabs survive a refresh, and deleting the open board goes home', async ({ guest }) => {
     await guest.createBoard();
     await guest.openBoard();
     const tab = guest.main.locator('span').getByText('Untitled board');
     await expect(tab).toBeVisible();
-    await page.reload();
-    await guest.ready();
+    await guest.refresh();
     await expect(tab).toBeVisible();
 
     await guest.main.getByRole('button', { name: 'Delete board' }).click();

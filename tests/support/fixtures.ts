@@ -19,12 +19,18 @@ async function isolate(page: Page) {
         route.fulfill({ contentType: 'text/javascript', body: FAKE_TURNSTILE }));
     // Vercel adds this script when the site is deployed there.
     await page.route('**/_vercel/**', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
-    // The cookie is only for https outside of development. Chrome makes an
-    // exception for localhost and Safari doesn't.
+    // The transfer cookie is only for https outside of development. Chrome
+    // makes an exception for localhost and Safari doesn't, so it's put in
+    // here without that part.
     await page.route('**/auth/guest-transfer', async (route) => {
         const response = await route.fetch();
-        const headers = response.headers();
-        if (headers['set-cookie']) headers['set-cookie'] = headers['set-cookie'].replace(/; secure/i, '');
+        const { 'set-cookie': setCookie = '', ...headers } = response.headers();
+        const token = setCookie.match(/guest_transfer=([^;]+)/)?.[1];
+        // Nothing to change when it's being cleared.
+        if (!token) return route.fulfill({ response });
+        await page.context().addCookies([
+            { name: 'guest_transfer', value: token, url: APP_URL, httpOnly: true, sameSite: 'Lax' },
+        ]);
         await route.fulfill({ response, headers });
     });
     return blocked;
@@ -35,7 +41,12 @@ async function isolate(page: Page) {
 export const test = base.extend<{ app: NoctusApp; guest: NoctusApp }>({
     app: async ({ page }, provide) => {
         const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
+        page.on('pageerror', (error) => {
+            // Safari's note about a link it was still preloading when the
+            // page was left. Nothing breaks, a real crash says "Load failed".
+            if (/_rsc=.* due to access control checks/.test(error.message)) return;
+            errors.push(error.message);
+        });
         const blocked = await isolate(page);
         await provide(new NoctusApp(page));
         expect(errors, 'errors on the page').toEqual([]);
