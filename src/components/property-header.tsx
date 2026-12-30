@@ -147,10 +147,10 @@ export function PropertyHeader({ property, boardId, cellValues, propertyOptions 
                             </option>
                         ))}
                     </select>
-                    <Button variant="ghost" size="icon" onMouseDown={(e) => e.preventDefault()} onClick={handleSave}>
+                    <Button variant="ghost" size="icon" aria-label="Save column" onMouseDown={(e) => e.preventDefault()} onClick={handleSave}>
                         <Check />
                     </Button>
-                    <Button variant="ghost" size="icon" onMouseDown={(e) => e.preventDefault()} onClick={handleCancel}>
+                    <Button variant="ghost" size="icon" aria-label="Cancel" onMouseDown={(e) => e.preventDefault()} onClick={handleCancel}>
                         <X />
                     </Button>
                 </div>
@@ -166,6 +166,7 @@ export function PropertyHeader({ property, boardId, cellValues, propertyOptions 
                                 <Button
                                     variant="ghost"
                                     size="icon"
+                                    aria-label="Delete option"
                                     onMouseDown={(e) => e.preventDefault()}
                                     onClick={async () => {
                                         isBusyRef.current = true;
@@ -209,6 +210,7 @@ export function PropertyHeader({ property, boardId, cellValues, propertyOptions 
             <Button
                 variant="ghost"
                 size="icon"
+                aria-label="Delete column"
                 onClick={() => {
                     if (confirm(`Delete "${property.name}"? This deletes every value stored under it too.`)) {
                         attempt(() => deleteProperty(property.id, boardId), "Couldn't delete the column");

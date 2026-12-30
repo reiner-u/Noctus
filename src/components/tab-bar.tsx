@@ -30,6 +30,7 @@ export function TabBar() {
                         <Button
                             variant="ghost"
                             size="icon"
+                            aria-label="Close tab"
                             onClick={(e) => {
                                 // Stops the click from also bubbling up to
                                 // the tab div's onClick above, which would

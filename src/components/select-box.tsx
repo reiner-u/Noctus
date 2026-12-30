@@ -20,6 +20,7 @@ export function SelectBox({ label, checked, isShown, onClick }: SelectBoxProps) 
             role="checkbox"
             aria-checked={checked}
             aria-label={label}
+            title={label}
             // Holding shift would select the text in between as well.
             onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
             onClick={onClick}

@@ -58,6 +58,8 @@ function Button({
       data-slot="button"
       data-variant={variant}
       data-size={size}
+      // The label shown on hover. Icons need one, a button with text doesn't.
+      title={props["aria-label"]}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

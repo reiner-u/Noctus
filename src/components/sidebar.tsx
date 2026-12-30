@@ -113,7 +113,7 @@ export function Sidebar({
     return (
         <aside className={`flex flex-col border-r bg-sidebar text-sidebar-foreground transition-all ${isCollapsed ? 'w-12' : 'w-64'}`}>
             <div className="p-2">
-                <Button variant="ghost" size="icon" onClick={() => setIsCollapsed(!isCollapsed)}>
+                <Button variant="ghost" size="icon" aria-label={isCollapsed ? 'Open sidebar' : 'Close sidebar'} onClick={() => setIsCollapsed(!isCollapsed)}>
                     {isCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
                 </Button>
             </div>
@@ -135,7 +135,7 @@ export function Sidebar({
                         <div className="p-2">
                             <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" size="icon" aria-label="New">
+                                    <Button variant="ghost" size="icon" aria-label="New" title="New board or folder">
                                         <Plus />
                                     </Button>
                                 </DropdownMenuTrigger>

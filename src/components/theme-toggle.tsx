@@ -24,6 +24,8 @@ export function ThemeToggle() {
     }
     return (
         <button
+            aria-label={theme === 'dark' ? 'Use light mode' : 'Use dark mode'}
+            title={theme === 'dark' ? 'Use light mode' : 'Use dark mode'}
             onClick={() => {
                 if (theme === 'dark') {
                     setTheme('light');
